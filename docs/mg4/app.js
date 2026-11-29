@@ -16,14 +16,62 @@ const api=async(path,params={},body)=>{
 function position(){
   return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),()=>reject(Error('GPS-posisjon mangler. Sjekk stedstilgang.')),{enableHighAccuracy:true,timeout:15000,maximumAge:10000}));
 }
-el('gps').onclick=async()=>{try{const p=await position();el('from').value=p.lat.toFixed(6)+','+p.lon.toFixed(6);}catch(e){el('message').textContent=e.message;}};
-async function locate(value){
-  const coords=value.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-  if(coords && Math.abs(+coords[1])<=90 && Math.abs(+coords[2])<=180) return {lat:+coords[1],lon:+coords[2],label:value};
-  const data=await api('search/2/geocode/'+encodeURIComponent(value.trim())+'.json',{countrySet:'NO',limit:1});
-  const r=data.results[0]; if(!r) throw Error('Fant ikke '+value);
-  return {...r.position,label:r.address.freeformAddress};
+el('gps').onclick=async()=>{try{const p=await position();el('from').value=p.lat.toFixed(6)+','+p.lon.toFixed(6);el('from').dispatchEvent(new Event('input'));}catch(e){el('message').textContent=e.message;}};
+const chosen = new Map();
+function coordinates(value) {
+  const match=value.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if(match && Math.abs(+match[1])<=90 && Math.abs(+match[2])<=180) return {lat:+match[1],lon:+match[2],label:value};
 }
+async function suggestions(value) {
+  const data=await api('search/2/search/'+encodeURIComponent(value)+'.json',{
+    countrySet:'NO,SE,DK',typeahead:true,idxSet:'Geo,PAD,Addr,Str',limit:6
+  });
+  return data.results.filter(r=>r.position && r.address).map(r=>({
+    ...r.position,label:[r.address.freeformAddress || r.address.municipality,r.address.country].filter(Boolean).join(', ')
+  })).filter(r=>r.label);
+}
+function showOptions(id,options) {
+  const list=el(id+'List');
+  list.replaceChildren();
+  for(const option of options) {
+    const button=node('button',option.label);
+    button.type='button';
+    button.onclick=()=>{el(id).value=option.label;chosen.set(id,option);list.replaceChildren();};
+    list.append(button);
+  }
+}
+for(const id of ['from','to']) {
+  const field=el(id); let pending;
+  field.addEventListener('input',()=>{
+    const query=field.value.trim();
+    if(current){stopWatch();stopSpeed();el('result').hidden=true;current=null;}
+    chosen.delete(id);clearTimeout(pending);showOptions(id,[]);
+    if(query.length<2 || coordinates(query) || !el('key').value.trim()) return;
+    pending=setTimeout(async()=>{
+      try {
+        const options=await suggestions(query);
+        if(field.value.trim()===query && !chosen.has(id)) showOptions(id,options);
+      } catch { if(field.value.trim()===query) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
+    },300);
+  });
+}
+async function locate(id){
+  const value=el(id).value.trim(), coords=coordinates(value), selection=chosen.get(id);
+  if(coords) return coords;
+  if(selection?.label===value) return selection;
+  const options=await suggestions(value);
+  if(el(id).value.trim()!==value) throw Error('Adressen ble endret. Beregn ruten på nytt.');
+  if(!options.length) throw Error('Fant ingen adresse for '+value);
+  showOptions(id,options);el(id).focus();
+  throw Error('Velg adressen i trefflisten og beregn ruten på nytt.');
+}
+function hideKey() {
+  if(!el('key').value.trim()) return;
+  el('keyBox').hidden=true;el('keyEdit').hidden=false;
+}
+el('keyDone').onclick=hideKey;
+el('key').addEventListener('change',hideKey);
+el('keyEdit').onclick=()=>{el('keyBox').hidden=false;el('keyEdit').hidden=true;el('key').focus();};
 async function route(a,b,details=true){
   const data=await api('routing/1/calculateRoute/'+[a,b].map(p=>p.lat+','+p.lon).join(':')+'/json',{traffic:true,routeRepresentation:details?'polyline':'summaryOnly'});
   if(!data.routes?.length) throw Error('Fant ingen kjørbar rute.');
@@ -59,21 +107,54 @@ function watch(p){
   el('watchState').textContent='Henter GPS og kjøretid …'; tick(); timer=setInterval(tick,30000);
 }
 function draw(points){
-  const xs=points.map(p=>p.longitude*Math.cos(points[0].latitude*Math.PI/180)), ys=points.map(p=>-p.latitude);
+  const width=640,height=360;
+  const projected=points.map(p=>Lade.mercator(p.latitude,p.longitude));
   const bounds=a=>a.reduce(([lo,hi],n)=>[Math.min(lo,n),Math.max(hi,n)],[Infinity,-Infinity]);
-  const [x,X]=bounds(xs),[y,Y]=bounds(ys),s=Math.min(560/(X-x||.00001),155/(Y-y||.00001));
+  const [x,X]=bounds(projected.map(p=>p.x)),[y,Y]=bounds(projected.map(p=>p.y));
+  const cx=(x+X)/2,cy=(y+Y)/2;
+  const zoom=Math.min(20,Math.max(0,Math.floor(Math.log2(Math.min((width-48)/((X-x)||1e-10),(height-48)/((Y-y)||1e-10))/256))));
+  const scale=256*2**zoom;
+  const xy=i=>[width/2+(projected[i].x-cx)*scale,height/2+(projected[i].y-cy)*scale];
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-  svg.setAttribute('viewBox','0 0 600 200'); svg.setAttribute('aria-label','Ruteskisse fra start til mål');
-  const xy=i=>[300+(xs[i]-(x+X)/2)*s,100+(ys[i]-(y+Y)/2)*s];
+  svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('aria-label','Veikart med beregnet rute');
+  const base=document.createElementNS(ns,'image');
+  const params=new URLSearchParams({key:el('key').value.trim(),zoom,width,height,format:'png',layer:'basic',style:'main',center:(cx*360-180)+','+(Math.atan(Math.sinh(Math.PI*(1-2*cy)))*180/Math.PI)});
+  base.setAttribute('width',width);base.setAttribute('height',height);
+  const caption=node('small','Kart © TomTom');
+  base.addEventListener('error',()=>{caption.textContent='Kartbakgrunn utilgjengelig. Sjekk tilgang til Map Display API. Linjen viser beregnet rute.';});
+  base.setAttribute('href','https://api.tomtom.com/map/1/staticimage?'+params);
+  svg.append(base);
   const line=document.createElementNS(ns,'polyline'); line.setAttribute('points',points.map((_,i)=>xy(i).join(',')).join(' '));
   for(const [k,v] of Object.entries({fill:'none',stroke:'#16745e','stroke-width':4})) line.setAttribute(k,v);
   svg.append(line); for(const i of [0,points.length-1]){const [cx,cy]=xy(i),c=document.createElementNS(ns,'circle'); c.setAttribute('cx',cx);c.setAttribute('cy',cy);c.setAttribute('r',6);c.setAttribute('fill',i?'#243942':'#ed803e');svg.append(c);}
-  el('map').replaceChildren(svg);
+  el('map').replaceChildren(svg,caption);
 }
+function navigation(position){
+  const box=node('div','');box.className='navlinks';
+  const go=node('a','Kjør til målet i TomTom GO');go.href=Lade.tomtom(position);
+  const apple=node('a','Kjør med Apple Kart');apple.href=Lade.directions(position);
+  box.append(go,apple);return box;
+}
+let speedWatch=null,expireSpeed;
+function stopSpeed(){
+  if(speedWatch!==null) navigator.geolocation.clearWatch(speedWatch);
+  clearTimeout(expireSpeed);speedWatch=null;el('speed').textContent='';
+  el('speedToggle').textContent='Vis GPS-fart på telefonen';
+}
+el('speedToggle').onclick=()=>{
+  if(speedWatch!==null){stopSpeed();return;}
+  if(!navigator.geolocation){el('speed').textContent='GPS utilgjengelig';return;}
+  el('speedToggle').textContent='Stopp fartsmåling';el('speed').textContent='Venter på GPS …';
+  speedWatch=navigator.geolocation.watchPosition(p=>{
+    const kmh=Lade.speed(p.coords.speed);
+    el('speed').textContent=kmh===null || Date.now()-p.timestamp>10000?'Fart ukjent':kmh+' km/t';
+    clearTimeout(expireSpeed);expireSpeed=setTimeout(()=>{el('speed').textContent='Fart ukjent';},10000);
+  },()=>{stopSpeed();el('speed').textContent='GPS utilgjengelig';},{enableHighAccuracy:true,maximumAge:0,timeout:10000});
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeed();});
 function article(name,info,position){
   const a=node('article','');a.append(node('strong',name),node('p',info));
-  const link=node('a','Kjør hit med Apple Kart · CarPlay'); link.href=Lade.directions(position);
-  link.target='_blank'; link.rel='noopener noreferrer'; a.append(link);return a;
+  a.append(navigation(position));return a;
 }
 function render(){
   if(!current) return;
@@ -104,15 +185,15 @@ el('plan').onsubmit=async e=>{
   e.preventDefault(); if(busy)return; busy=true;stopWatch();current=null;el('result').hidden=true;el('submit').disabled=true;
   try{
     el('message').textContent='Henter kjørerute …';
-    const [a,b]=await Promise.all([locate(el('from').value),locate(el('to').value)]);
+    const [a,b]=await Promise.all([locate('from'),locate('to')]);
     const r=await route(a,b), pts=r.legs.flatMap(l=>l.points);
-    draw(pts);el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
+    document.activeElement?.blur();hideKey();draw(pts);el('nav').replaceChildren(navigation(b));el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
     current={r,stations:[],hotels:[],chargers:[]};render();el('result').hidden=false;
     el('message').textContent='Søker etter ladere og hoteller …';
     const step=Math.max(1,Math.ceil(pts.length/1000)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
     const along=(q,params)=>api('search/2/searchAlongRoute/'+q+'.json',{maxDetourTime:600,limit:20,detourOffset:true,...params},{route:{points}}).then(d=>d.results);
     const jobs=await Promise.allSettled([along('charging%20station',{categorySet:7309,connectorSet:Lade.ccs}),along('hotel',{categorySet:7314}),along('charging%20station',{categorySet:7309,connectorSet:[...Lade.ac,Lade.ccs].join(','),minPowerKW:11,maxPowerKW:22})]);
-    const fields=['stations','hotels','chargers'];jobs.forEach((job,i)=>{if(job.status==='fulfilled')current[fields[i]]=job.value;});
+    const fields=['stations','hotels','chargers'];if(!current || current.r!==r)return; jobs.forEach((job,i)=>{if(job.status==='fulfilled')current[fields[i]]=job.value;});
     render();el('message').textContent=jobs.some(j=>j.status==='rejected')?'Ufullstendig søk. '+jobs.filter(j=>j.status==='rejected').map(j=>j.reason.message).join(' '):'Viser treff i rutekorridoren. © TomTom';
   }catch(e){el('message').textContent=e.message;}finally{busy=false;el('submit').disabled=false;}
 };

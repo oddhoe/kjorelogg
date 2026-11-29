@@ -34,6 +34,12 @@ const Lade = (() => {
   }
   function due(seconds) { return Number.isFinite(seconds) && seconds>=0 && seconds<=300; }
   function directions(p) { return 'https://maps.apple.com/?'+new URLSearchParams({daddr:p.lat+','+p.lon,dirflg:'d'}); }
-  return {directions,due,ccs,ac,operators,network,payment,eligible,hotelSockets,available,distance,parseSoc};
+  function mercator(lat,lon){
+    const rad=Math.max(-85.0511,Math.min(85.0511,lat))*Math.PI/180;
+    return {x:(lon+180)/360,y:(1-Math.asinh(Math.tan(rad))/Math.PI)/2};
+  }
+  function tomtom(p){return 'tomtomgo://x-callback-url/navigate?destination='+p.lat+','+p.lon;}
+  function speed(mps){return Number.isFinite(mps) && mps>=0 ? Math.round(mps*3.6) : null;}
+  return {speed,tomtom,mercator,directions,due,ccs,ac,operators,network,payment,eligible,hotelSockets,available,distance,parseSoc};
 })();
 if(typeof module !== 'undefined') module.exports=Lade;
