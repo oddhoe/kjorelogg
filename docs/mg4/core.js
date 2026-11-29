@@ -1,0 +1,39 @@
+const Lade = (() => {
+  const ccs = 'IEC62196Type2CCS', ac = ['IEC62196Type2Outlet','IEC62196Type2CableAttached'];
+  const operators = ['Circle K','Eviny','IONITY','Mer'];
+  function network(p) {
+    const names = [...(p.poi?.brands || []).map(b=>b.name), p.poi?.name].join(' ');
+    return operators.find((_, i)=>[/\bcircle[ -]?k\b/i,/\b(eviny|bilkraft)\b/i,/\bionity\b/i,/\bmer\b/i][i].test(names));
+  }
+  function payment(p, ionityCard=false) {
+    if(network(p)==='IONITY' && ionityCard) return 0;
+    return network(p)==='Mer' && p.address?.countryCode==='NO' ? 300 : null;
+  }
+  function eligible(p, networks, strict, ionityCard=false) {
+    const hold = payment(p, ionityCard);
+    return networks.includes(network(p)) && (!strict || (hold !== null && hold < 400));
+  }
+  function hotelSockets(p) {
+    return (p.chargingPark?.connectors || []).filter(c=>[...ac,ccs].includes(c.connectorType) && [11,22].includes(c.ratedPowerKW));
+  }
+  function available(data,type) {
+    const c = data.connectors?.find(c=>c.type===type)?.availability?.current;
+    if(!Number.isInteger(c?.available) || c.available<0 || (c.available===0 && c.unknown>0)) return null;
+    return c.available;
+  }
+  function distance(a,b) {
+    const rad=Math.PI/180, dlat=(b.lat-a.lat)*rad, dlon=(b.lon-a.lon)*rad;
+    return 12742000*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dlon/2)**2)));
+  }
+  function parseSoc(frame) {
+    for(const line of frame.toUpperCase().split(/[\r\n>]/)){
+      const m=line.replace(/\s+/g,'').match(/^7ED0562B046([0-9A-F]{4})(?:[0-9A-F]{2}){0,2}$/);
+      if(m && parseInt(m[1],16)<=1000) return parseInt(m[1],16)/10;
+    }
+    return null;
+  }
+  function due(seconds) { return Number.isFinite(seconds) && seconds>=0 && seconds<=300; }
+  function directions(p) { return 'https://maps.apple.com/?'+new URLSearchParams({daddr:p.lat+','+p.lon,dirflg:'d'}); }
+  return {directions,due,ccs,ac,operators,network,payment,eligible,hotelSockets,available,distance,parseSoc};
+})();
+if(typeof module !== 'undefined') module.exports=Lade;
