@@ -14,10 +14,37 @@ const api=async(path,params={},body)=>{
   return res.json();
 };
 function position(){
+  if(!navigator.geolocation) return Promise.reject(Error('GPS er utilgjengelig på denne enheten.'));
   return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),()=>reject(Error('GPS-posisjon mangler. Sjekk stedstilgang.')),{enableHighAccuracy:true,timeout:15000,maximumAge:10000}));
 }
-el('gps').onclick=async()=>{try{const p=await position();el('from').value=p.lat.toFixed(6)+','+p.lon.toFixed(6);el('from').dispatchEvent(new Event('input'));}catch(e){el('message').textContent=e.message;}};
+el('gps').onclick=async()=>{
+  try {
+    const p=await position();
+    selectPlace('from',{...p,label:p.lat.toFixed(6)+','+p.lon.toFixed(6)});
+    Cockpit.setPosition(p,true);
+  } catch(e) { Cockpit.notice(e.message); }
+};
 const chosen = new Map();
+let searchRevision=0;
+function addressChanged(){
+  searchRevision++;
+  if(!current && el('trip').hidden) return;
+  current=null;
+  Cockpit.setOverview([]);
+  Journey.reset();
+  Cockpit.setStations(null);
+  stopSpeed();
+  el('result').hidden=true;
+  el('message').textContent='';
+}
+function selectPlace(id,place){
+  const field=el(id);
+  if(field.value!==place.label || chosen.get(id)!==place) addressChanged();
+  field.value=place.label;
+  chosen.set(id,place);
+  showOptions(id,[]);
+  if(id==='to' && !el('from').value) el('originDetails').open=true;
+}
 function coordinates(value) {
   const match=value.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
   if(match && Math.abs(+match[1])<=90 && Math.abs(+match[2])<=180) return {lat:+match[1],lon:+match[2],label:value};
@@ -57,7 +84,7 @@ function showOptions(id,options) {
   for(const option of options) {
     const button=node('button',option.label);
     button.type='button';
-    button.onclick=()=>{el(id).value=option.label;chosen.set(id,option);list.replaceChildren();};
+    button.onclick=()=>{selectPlace(id,option);el(id).blur();};
     list.append(button);
   }
 }
@@ -65,7 +92,7 @@ for(const id of ['from','to']) {
   const field=el(id); let pending;
   field.addEventListener('input',()=>{
     const query=field.value.trim();
-    if(current){Journey.reset();stopWatch();stopSpeed();el('result').hidden=true;current=null;}
+    addressChanged();
     chosen.delete(id);clearTimeout(pending);showOptions(id,[]);
     if(query.length<2 || coordinates(query)) return;
     el(id+'List').textContent='Søker …';
@@ -76,7 +103,7 @@ for(const id of ['from','to']) {
           showOptions(id,options);
           if(!options.length) el(id+'List').textContent='Ingen treff. Prøv sted, adresse eller postnummer.';
         }
-      } catch { if(field.value.trim()===query) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
+      } catch { if(field.value.trim()===query && !chosen.has(id)) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
     },450);
   });
 }
@@ -108,6 +135,7 @@ function saveKey() {
     el('keyStatus').textContent='Nøkkelen brukes i denne fanen. Nettleseren tillot ikke lagring.';
   }
   hideKey();
+  Cockpit.setKey(value);
 }
 try {
   const saved=localStorage.getItem(storageKey);
@@ -120,7 +148,7 @@ keyInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();s
 el('keyEdit').onclick=()=>{el('keyBox').hidden=false;el('keyEdit').hidden=true;keyInput.focus();};
 el('keyRemove').onclick=()=>{
   try {localStorage.removeItem(storageKey);} catch {el('keyStatus').textContent='Kunne ikke fjerne lagret nøkkel.';return;}
-  keyInput.value='';el('keyStatus').textContent='Lagret nøkkel fjernet.';keyInput.focus();
+  keyInput.value='';Cockpit.setKey('');el('keyStatus').textContent='Lagret nøkkel fjernet.';keyInput.focus();
 };
 async function route(a,b,details=true){
   const data=await api('routing/1/calculateRoute/'+[a,b].map(p=>p.lat+','+p.lon).join(':')+'/json',{traffic:true,routeRepresentation:details?'polyline':'summaryOnly'});
@@ -137,7 +165,10 @@ function watch(p,scroll=true){
     if(running || version!==generation || document.hidden) return;
     running=true;
     try{
-      const r=await route(await position(),p.position,false);
+      const here=await position();
+      if(version!==generation) return;
+      Cockpit.setPosition(here);
+      const r=await route(here,p.position,false);
       if(version!==generation) return;
       const seconds=r.summary.travelTimeInSeconds;
       let msg='Ankomst om ca. '+Math.ceil(seconds/60)+' min. ';
@@ -154,29 +185,6 @@ function watch(p,scroll=true){
   }
   el('watchState').textContent='Henter GPS og kjøretid …'; tick(); timer=setInterval(tick,30000);
 }
-function draw(points,container=el('map')){
-  const width=640,height=360;
-  const projected=points.map(p=>Lade.mercator(p.latitude,p.longitude));
-  const bounds=a=>a.reduce(([lo,hi],n)=>[Math.min(lo,n),Math.max(hi,n)],[Infinity,-Infinity]);
-  const [x,X]=bounds(projected.map(p=>p.x)),[y,Y]=bounds(projected.map(p=>p.y));
-  const cx=(x+X)/2,cy=(y+Y)/2;
-  const zoom=Math.min(20,Math.max(0,Math.floor(Math.log2(Math.min((width-48)/((X-x)||1e-10),(height-48)/((Y-y)||1e-10))/256))));
-  const scale=256*2**zoom;
-  const xy=i=>[width/2+(projected[i].x-cx)*scale,height/2+(projected[i].y-cy)*scale];
-  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-  svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('aria-label','Veikart med beregnet rute');
-  const base=document.createElementNS(ns,'image');
-  const params=new URLSearchParams({key:el('key').value.trim(),zoom,width,height,format:'png',layer:'basic',style:'main',center:(cx*360-180)+','+(Math.atan(Math.sinh(Math.PI*(1-2*cy)))*180/Math.PI)});
-  base.setAttribute('width',width);base.setAttribute('height',height);
-  const caption=node('small','Kart © TomTom');
-  base.addEventListener('error',()=>{caption.textContent='Kartbakgrunn utilgjengelig. Sjekk tilgang til Map Display API. Linjen viser beregnet rute.';});
-  base.setAttribute('href','https://api.tomtom.com/map/1/staticimage?'+params);
-  svg.append(base);
-  const line=document.createElementNS(ns,'polyline'); line.setAttribute('points',points.map((_,i)=>xy(i).join(',')).join(' '));
-  for(const [k,v] of Object.entries({fill:'none',stroke:'#16745e','stroke-width':4})) line.setAttribute(k,v);
-  svg.append(line); for(const i of [0,points.length-1]){const [cx,cy]=xy(i),c=document.createElementNS(ns,'circle'); c.setAttribute('cx',cx);c.setAttribute('cy',cy);c.setAttribute('r',6);c.setAttribute('fill',i?'#243942':'#ed803e');svg.append(c);}
-  container.replaceChildren(svg,caption);
-}
 function navigation(position){
   return TomTomNav.controls(position);
 }
@@ -191,6 +199,7 @@ el('speedToggle').onclick=()=>{
   if(!navigator.geolocation){el('speed').textContent='GPS utilgjengelig';return;}
   el('speedToggle').textContent='Stopp fartsmåling';el('speed').textContent='Venter på GPS …';
   speedWatch=navigator.geolocation.watchPosition(p=>{
+    if(Date.now()-p.timestamp<=10000) Cockpit.setPosition({lat:p.coords.latitude,lon:p.coords.longitude});
     const kmh=Lade.speed(p.coords.speed);
     el('speed').textContent=kmh===null || Date.now()-p.timestamp>10000?'Fart ukjent':kmh+' km/t';
     clearTimeout(expireSpeed);expireSpeed=setTimeout(()=>{el('speed').textContent='Fart ukjent';},10000);
@@ -227,6 +236,12 @@ function render(){
   const {stations,hotels,chargers,r}=current;
   const networks=[...el('operators').querySelectorAll('input:checked')].map(e=>e.value);
   const stops=stations.filter(p=>Lade.eligible(p,networks,el('strict').checked,el('ionityCard').checked)).sort((a,b)=>a.detourOffset-b.detourOffset);
+  const unknownNetworks=el('strict').checked?[]:stations.filter(p=>!Lade.network(p));
+  const markerKey=JSON.stringify([networks,el('strict').checked,el('ionityCard').checked]);
+  if(current.markerStations!==stations || current.markerKey!==markerKey) {
+    Cockpit.setStations([...stops,...unknownNetworks]);
+    current.markerStations=stations;current.markerKey=markerKey;
+  }
   const cap=el('capacity').valueAsNumber, use=el('use').valueAsNumber, soc=el('soc').valueAsNumber;
   const kwh=r.summary.lengthInMeters/100000*use;
   el('energy').textContent=cap>0 && use>0 && Number.isFinite(soc)?'Anslått forbruk '+kwh.toFixed(1)+' kWh · '+(soc*cap/100>=kwh?'anslått '+Math.round(soc-100*kwh/cap)+' % ved mål uten lading.':'trenger minst '+(kwh-soc*cap/100).toFixed(1)+' kWh ekstra uten reserve.'):'Fyll inn bilverdier for energianslag.';
@@ -238,7 +253,7 @@ function render(){
     el('stops').textContent=empty;
   }
   if(!el('strict').checked){
-    const others=stations.filter(p=>!Lade.network(p));
+    const others=unknownNetworks;
     if(others.length){
       const group=document.createElement('details');
       group.append(node('summary','Øvrige CCS-stasjoner ('+others.length+')'));
@@ -255,12 +270,20 @@ function render(){
 }
 for(const id of ['operators','strict','ionityCard','soc','capacity','use','departureSoc']) el(id).addEventListener('input',()=>{if(selected)stopWatch(); render();if(current && !current.loading)Journey.reconfigure(current.r,current.a,current.b,current.stations);});
 el('plan').onsubmit=async e=>{
-  e.preventDefault(); if(busy)return; busy=true;Journey.reset();stopWatch();current=null;el('result').hidden=true;el('submit').disabled=true;
+  e.preventDefault(); if(busy)return;
+  const revision=++searchRevision;
+  busy=true;current=null;Cockpit.setOverview([]);Cockpit.setStations(null);Journey.reset();stopSpeed();
+  el('result').hidden=true;el('submit').disabled=true;
   try{
     el('message').textContent='Henter kjørerute …';
     const [a,b]=await Promise.all([locate('from'),locate('to')]);
+    if(revision!==searchRevision)return;
     const r=await route(a,b), pts=r.legs.flatMap(l=>l.points);
-    document.activeElement?.blur();hideKey();draw(pts);el('nav').replaceChildren();el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
+    if(revision!==searchRevision)return;
+    document.activeElement?.blur();hideKey();
+    Places.planned(a,b);Cockpit.setOverview(pts);
+    el('map').replaceChildren(Cockpit.mapButton('Vis hele ruten på kartet',false));
+    el('nav').replaceChildren();el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
     current={r,a,b,stations:[],hotels:[],chargers:[],loading:true};render();el('result').hidden=false;
     el('message').textContent='Søker etter ladere og hoteller …';
     const step=Math.max(1,Math.ceil(pts.length/1000)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
@@ -292,17 +315,39 @@ el('plan').onsubmit=async e=>{
     }else hotelErrors.push('Hoteller ved reisemålet: '+area.reason.message);
     current.hotelErrors=hotelErrors;
     Journey.begin(r,a,b,current.stations);
+    Cockpit.showTrip();
     errors.push(...hotelErrors);
     render();el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
 
-  }catch(e){el('message').textContent=e.message;}finally{busy=false;el('submit').disabled=false;}
+  }catch(e){if(revision===searchRevision){el('message').textContent=e.message;Cockpit.notice(e.message);}}finally{busy=false;el('submit').disabled=false;}
 };
 el('obd').onclick=()=>{
   if(window.webkit?.messageHandlers?.obd) window.webkit.messageHandlers.obd.postMessage('connect');
   else el('battery').textContent='Direkte Bluetooth krever iPhone-utgaven. Oppgi batteriprosent manuelt her.';
 };
-window.obdFrame=frame=>{const soc=Lade.parseSoc(frame);if(soc===null){el('battery').textContent='Ingen gyldig SOC i siste OBD-svar.';return;}lastSample=Date.now();el('soc').value=soc;el('battery').textContent='OBD-II · rå batteriprosent '+soc+' % · '+new Date().toLocaleTimeString('nb-NO');render();};
+window.obdFrame=frame=>{const soc=Lade.parseSoc(frame);if(soc===null){el('battery').textContent='Ingen gyldig SOC i siste OBD-svar.';return;}lastSample=Date.now();el('soc').value=soc;Cockpit.updateSoc();el('battery').textContent='OBD-II · rå batteriprosent '+soc+' % · '+new Date().toLocaleTimeString('nb-NO');render();};
 window.obdStatus=s=>{el('battery').textContent=s;};
 setInterval(()=>{if(lastSample && Date.now()-lastSample>45000){lastSample=0;el('battery').textContent='OBD-data er utløpt. Kontroller sist viste verdi før planlegging.';}},5000);
 
+function manualSoc(){
+  lastSample=0;
+  el('battery').textContent='Manuell batteriprosent';
+}
+el('soc').addEventListener('input',manualSoc);
+Cockpit.mount({
+  key:keyInput.value.trim(),position,changedSoc:manualSoc,
+  nearby:async center=>{
+    const data=await api('search/2/nearbySearch/.json',{...center,radius:15000,limit:50,categorySet:7309,connectorSet:Lade.ccs});
+    return (data.results || []).filter(p=>p.position && p.poi);
+  }
+});
+Places.mount({
+  usePlaces(points){
+    for(const [id,place] of Object.entries(points)) selectPlace(id,place);
+    el('originDetails').open=true;
+    Cockpit.reveal(el('originDetails'));
+  },
+  currentPlace(id){return chosen.get(id) || coordinates(el(id).value);},
+  position
+});
 Journey.resume();

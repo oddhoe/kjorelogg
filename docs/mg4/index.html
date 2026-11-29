@@ -1,9 +1,154 @@
-<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#112f38"><title>MG4 Ladeplan</title><link rel="stylesheet" href="style.css?v=a1828e36ef47"><script defer src="core.js?v=da4a27d4aa9c"></script><script defer src="corridor.js?v=3f62ffd6335d"></script><script defer src="hotels.js?v=b9f09ca18adc"></script><script defer src="trip.js?v=6bad4747269e"></script><script defer src="nav.js?v=9b0de4294f9e"></script><script defer src="leg-status.js?v=d846d735c91c"></script><script defer src="journey.js?v=584526ed58c3"></script><script defer src="app.js?v=fa3b7a0f42e9"></script></head><body>
-<header><b>MG4</b> Ladeplan</header><main><h1>Hvor går turen?</h1>
-<form id="plan"><div id="keyBox"><label>Personlig TomTom API-nøkkel<input id="key" type="password" required autocomplete="off"></label><button class="light" type="button" id="keyDone">Lagre og skjul</button><button type="button" id="keyRemove" class="light">Fjern lagret nøkkel</button></div><button type="button" class="light" id="keyEdit" hidden>Endre API-nøkkel</button><small role="status" id="keyStatus"></small><div class="row"><div class="place"><label for="from">Fra</label><input id="from" autocomplete="off" required placeholder="Adresse eller sted"><div class="suggest" aria-live="polite" id="fromList"></div></div><div class="place"><label for="to">Til</label><input id="to" autocomplete="off" required placeholder="Adresse eller sted"><div class="suggest" aria-live="polite" id="toList"></div></div></div><small>Adressesøk © OpenStreetMap-bidragsytere · Photon</small><button type="button" id="gps" class="light">Bruk min posisjon</button>
-<details open><summary>Bil og ladeavtaler</summary><p>MG4 Long Range 2024 · oppgitt rekkevidde 425 km · OBDLink CX</p><div class="row"><label>Batteri nå (%)<input id="soc" type="number" min="0" max="100" step="0.1" required></label><label>Brukbar kapasitet (kWh)<input id="capacity" value="61.7" type="number" min="1" max="150" step=".1" required></label><label>Forbruk (kWh/100 km)<input id="use" type="number" min="1" max="60" step=".1" value="20" required></label></div><label>Planlagt ladenivå ved avreise fra ladestopp (%)<input id="departureSoc" type="number" min="11" max="100" value="80" required></label><small>Etappeplanen bruker 10 % batterireserve ved ankomst.</small><button type="button" class="light" id="obd">Koble til OBDLink CX</button><p id="battery" role="status">Manuell batteriprosent</p>
-<div id="operators"></div><label><input type="checkbox" id="ionityCard"> Jeg bruker IONITYs eget RFID-ladekort på IONITY</label><label><input type="checkbox" id="strict"> Vis bare avtaler med kjent reservasjon under 400 kr</label>
-<p>Mer i Norge · 300 kr med kort registrert i Mer Connect. IONITYs eget RFID-kort · ingen reservasjon. IONITYs app/nettbetaling · 500 kr i Norge.</p></details>
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#132222">
+  <meta name="color-scheme" content="dark">
+  <title>MG4 Ladeplan</title>
+  <link rel="stylesheet" href="vendor/leaflet.css?v=a78371028241">
+  <link rel="stylesheet" href="style.css?v=32c1e62add0b">
+  <link rel="stylesheet" href="map.css?v=d3c6cf0fd55e">
+  <script defer src="vendor/leaflet.js?v=db49d009c841"></script>
+  <script defer src="drive-map.js?v=232595878391"></script>
+  <script defer src="core.js?v=da4a27d4aa9c"></script>
+  <script defer src="corridor.js?v=3f62ffd6335d"></script>
+  <script defer src="hotels.js?v=b9f09ca18adc"></script>
+  <script defer src="trip.js?v=6bad4747269e"></script>
+  <script defer src="nav.js?v=9b0de4294f9e"></script>
+  <script defer src="leg-status.js?v=d846d735c91c"></script>
+  <script defer src="journey.js?v=8fb86be4888c"></script>
+  <script defer src="places.js?v=c4823f47be49"></script>
+  <script defer src="cockpit.js?v=7bc611bac49a"></script>
+  <script defer src="app.js?v=3cefaaa3ca43"></script>
+</head>
+<body>
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M14 2.5 4.8 13h6.1l-.9 8.5L19.2 10h-6.1L14 2.5Z"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.2"/><circle cx="12" cy="12" r="2.4"/><path d="M12 1.5v3m0 15v3m10.5-10.5h-3m-15 0h-3"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m2.5 8 9.5-5 9.5 5-9.5 5-9.5-5Zm0 4.2 9.5 5 9.5-5m-19 4.2 9.5 5 9.5-5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="16.5" r="2.5"/><path d="M7.5 16.5h6a3.5 3.5 0 0 0 0-7H11a3 3 0 0 1 0-6h4.5m-1.3-2.1 2.3 2.1-2.3 2.2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M7 3v7m0 5v6M17 3v2m0 5v11M3.5 12.5h7m3-5h7"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M5.5 5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v15L12 16.2l-6.5 4.3v-15Z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m2.5 10 9.5-7.2 9.5 7.2M5 9v11h5v-6h4v6h5V9"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="m9.2 4.8.7-2.2h4.2l.7 2.2 1.6.9 2.3-.5 2.1 3.6-1.6 1.7v1.9l1.6 1.7-2.1 3.6-2.3-.5-1.6.9-.7 2.2H9.9l-.7-2.2-1.6-.9-2.3.5-2.1-3.6 1.6-1.7v-1.9L3.2 8.8l2.1-3.6 2.3.5 1.6-.9Z"/><circle cx="12" cy="11.5" r="3"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="6" width="17" height="12" rx="2.5"/><path d="M21.5 10v4M5.5 9v6m3-6v6m3-6v6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m8.5 14.5 7-7m-4 8.5-2.2 2.2a3.9 3.9 0 1 1-5.5-5.5L7 9.5m9 5 3.2-3.2a3.9 3.9 0 1 0-5.5-5.5L11.5 8"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5.1-7 11-7 11s-7-5.9-7-11a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6.5 9 5.5 5.5L17.5 9"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  </svg>
 
-<button id="submit">Beregn rute</button></form>
-<section id="trip" hidden></section><section id="result" hidden><h2>Hele ruten</h2><strong id="summary"></strong><div id="map"></div><div id="nav"></div><button type="button" class="light" id="speedToggle">Vis GPS-fart på telefonen</button> <output id="speed"></output><div id="energy"></div><h2>Ladestopp</h2><div id="stops"></div><h2>Hoteller med lader i nærheten</h2><div id="hotels"></div></section><aside id="follow" hidden><h2 id="watchName"></h2><p id="watchState" aria-live="polite"></p><button id="end" class="light">Avslutt oppfølging</button></aside><p role="status" id="message"></p></main></body></html>
+  <div id="driveMap" role="region" aria-label="Kjørekart"></div>
+  <header class="map-toolbar" aria-label="Kartverktøy">
+    <h1 class="brand"><span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="#i-route"/></svg></span>MG4 <span>Ladeplan</span></h1>
+    <div class="map-tools">
+      <button class="map-tool" type="button" id="mapChargers" aria-label="Vis ladestopp" title="Vis ladestopp"><svg class="icon"><use href="#i-bolt"/></svg></button>
+      <button class="map-tool" type="button" id="mapLocate" aria-label="Vis min posisjon på kartet" title="Vis min posisjon"><svg class="icon"><use href="#i-locate"/></svg></button>
+      <button class="map-tool" type="button" id="mapStyle" aria-label="Bytt kartstil" title="Bytt kartstil"><svg class="icon"><use href="#i-layers"/></svg></button>
+    </div>
+    <button class="map-tool" type="button" id="mapMenu" aria-label="Åpne planleggeren" aria-controls="plannerSheet" title="Åpne planleggeren"><svg class="icon"><use href="#i-menu"/></svg></button>
+  </header>
+
+  <div id="mapNotice" role="status" aria-live="polite"></div>
+
+  <main id="plannerSheet" aria-label="Ruteplanlegger">
+    <button id="sheetHandle" type="button" aria-label="Utvid ruteplanleggeren" aria-expanded="false" aria-controls="panelContent"><span></span></button>
+    <div id="panelContent">
+      <form id="plan">
+        <div class="search-row">
+          <div class="destination">
+            <label for="to" class="visually-hidden">Reisemål</label>
+            <span class="search-mark" aria-hidden="true"><svg class="icon"><use href="#i-pin"/></svg></span>
+            <input id="to" autocomplete="off" enterkeyhint="search" required placeholder="Hvor vil du reise?" aria-controls="toList">
+          </div>
+          <button class="search-settings" type="button" id="panelSettings" aria-controls="settings" aria-label="Ruteinnstillinger" title="Ruteinnstillinger"><svg class="icon"><use href="#i-sliders"/></svg></button>
+        </div>
+        <div class="suggest" id="toList" aria-live="polite"></div>
+        <div class="quick-actions" aria-label="Snarveier">
+          <button type="button" id="activeLeg" hidden>Aktiv etappe</button>
+          <button type="button" id="savedPlans" aria-controls="placesPanel"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>Lagrede planer</button>
+          <button type="button" id="homePlace" aria-controls="placesPanel"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Hjem</button>
+          <a class="to-stops" href="#stops">Ladestopp</a>
+          <a class="to-hotels" href="#hotels">Hoteller</a>
+        </div>
+        <section id="placesPanel" hidden aria-label="Lagrede steder og planer"></section>
+
+        <section class="vehicle-card" aria-labelledby="vehicleTitle">
+          <div class="vehicle-head">
+            <div><h2 id="vehicleTitle">MG4 Long Range</h2><p>2024 <span>·</span> 425 km rekkevidde</p></div>
+            <button type="button" class="icon-button" id="vehicleSettings" aria-controls="settings" aria-label="Bilinnstillinger" title="Bilinnstillinger"><svg class="icon"><use href="#i-gear"/></svg></button>
+          </div>
+          <div class="vehicle-level">
+            <div class="soc-info">
+              <label for="soc">Batteri nå</label>
+              <div class="soc-number"><svg class="icon" aria-hidden="true"><use href="#i-battery"/></svg><input id="soc" type="number" min="0" max="100" step="0.1" inputmode="decimal" required placeholder="–"><span>%</span></div>
+            </div>
+            <img class="vehicle-image" src="mg4-silver.webp?v=05dfeb89f1bb" width="512" height="280" alt="">
+          </div>
+          <label class="visually-hidden" for="socSlider">Juster batteriprosent</label>
+          <input id="socSlider" type="range" min="0" max="100" step="1" value="0">
+          <div class="vehicle-footer">
+            <button type="button" id="obd"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Bruk live-SoC</button>
+            <p id="battery" role="status">Manuell batteriprosent</p>
+          </div>
+        </section>
+
+        <details class="disclosure" id="originDetails">
+          <summary><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>Startsted<svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="details-inner">
+            <label for="from">Fra</label>
+            <input id="from" autocomplete="off" enterkeyhint="search" required placeholder="Adresse eller sted" aria-controls="fromList">
+            <div class="suggest" aria-live="polite" id="fromList"></div>
+            <button type="button" id="gps" class="light"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Bruk min posisjon</button>
+            <small>Adressesøk © OpenStreetMap-bidragsytere · Photon</small>
+          </div>
+        </details>
+        <details class="disclosure" id="settings">
+          <summary><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Bil og ladeavtaler<svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="details-inner">
+            <fieldset class="config-group" id="keyGroup">
+              <legend>TomTom</legend>
+              <div id="keyBox">
+                <label for="key">Personlig TomTom API-nøkkel</label><input id="key" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false">
+                <button class="light" type="button" id="keyDone">Lagre og skjul</button>
+                <button type="button" id="keyRemove" class="light">Fjern lagret nøkkel</button>
+              </div>
+              <button type="button" class="light" id="keyEdit" hidden>Endre API-nøkkel</button>
+              <small role="status" id="keyStatus"></small>
+            </fieldset>
+            <fieldset class="config-group">
+              <legend>Bilinnstillinger</legend>
+              <div class="row">
+                <label>Brukbar kapasitet (kWh)<input id="capacity" value="61.7" type="number" min="1" max="150" step=".1" required></label>
+                <label>Forbruk (kWh/100 km)<input id="use" type="number" min="1" max="60" step=".1" value="20" required></label>
+              </div>
+              <label>Planlagt ladenivå ved avreise fra ladestopp (%)<input id="departureSoc" type="number" min="11" max="100" value="80" required></label>
+              <small>Etappeplanen bruker 10 % batterireserve ved ankomst.</small>
+            </fieldset>
+            <fieldset class="config-group">
+              <legend>Ladeavtaler</legend>
+              <div id="operators"></div>
+              <label class="check"><input type="checkbox" id="ionityCard"> Jeg bruker IONITYs eget RFID-ladekort på IONITY</label>
+              <label class="check"><input type="checkbox" id="strict"> Vis bare avtaler med kjent reservasjon under 400 kr</label>
+              <small>Mer i Norge · 300 kr med kort registrert i Mer Connect. IONITYs eget RFID-kort · ingen reservasjon. IONITYs app/nettbetaling · 500 kr i Norge.</small>
+            </fieldset>
+          </div>
+        </details>
+        <button id="submit" type="submit">Beregn rute<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </form>
+      <p role="status" id="message"></p>
+      <section id="trip" class="result-block" hidden aria-label="Aktiv etappe"></section>
+      <section id="result" class="result-block" hidden>
+        <h2>Hele ruten</h2><strong id="summary"></strong>
+        <div id="map"></div><div id="nav"></div>
+        <button type="button" class="light" id="speedToggle">Vis GPS-fart på telefonen</button> <output id="speed"></output><div id="energy"></div>
+        <h2>Ladestopp</h2><div id="stops"></div>
+        <h2>Hoteller med lader i nærheten</h2><div id="hotels"></div>
+      </section>
+      <aside id="follow" class="result-block" hidden><h2 id="watchName"></h2><p id="watchState" aria-live="polite"></p><button id="end" type="button" class="light">Avslutt oppfølging</button></aside>
+    </div>
+  </main>
+</body>
+</html>

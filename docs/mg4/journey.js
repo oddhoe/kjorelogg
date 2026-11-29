@@ -7,7 +7,7 @@ const Journey = (() => {
   }
   function reset(){
     stopWatch();revision++;state=null;live=null;plan=null;points=[];preparing=false;persist();
-    el('trip').hidden=true;el('trip').replaceChildren();
+    el('trip').hidden=true;el('trip').replaceChildren();Cockpit.setLeg([]);Cockpit.trip(false);
   }
   function button(text,fn){
     const b=node('button',text);b.type='button';b.onclick=fn;return b;
@@ -21,11 +21,12 @@ const Journey = (() => {
     return (status.state==='none'?'Ingen CCS-punkt rapportert ledig.':status.reason)+' Sjekket kl. '+time;
   }
   function panel(title){
-    el('trip').hidden=false;
+    el('trip').hidden=false;Cockpit.trip(true,title);
     el('trip').replaceChildren(node('h2',title));return el('trip');
   }
   function retry(message){
     const box=panel('Etappe '+state.number);
+    Cockpit.showTrip();
     box.append(node('p',message),button('Søk etter etappe på nytt',()=>prepare(true)),button('Avslutt tur',reset));
   }
   function paint(){
@@ -34,7 +35,7 @@ const Journey = (() => {
     const name=station?.poi.name || state.destination.label;
     const box=panel('Etappe '+state.number+' · '+name);
     box.append(node('p',(station?'Neste ladestopp':'Reisemål')+' · '+Math.round(leg.metres/1000)+' km · anslått '+Math.round(leg.arrival)+' % ved ankomst.'));
-    if(points.length){const map=node('div','');map.className='tripmap';box.append(map);draw(points,map);}
+    if(points.length){Cockpit.setLeg(points);box.append(Cockpit.mapButton('Vis etappen på kartet',true));}
     if(station)box.append(node('p',statusText(live) || 'Ledighet må oppdateres.'));
     const nav=TomTomNav.controls(target,points,name);
     if(!station || (live?.state==='available' && LegStatus.fresh(live))){
@@ -59,7 +60,7 @@ const Journey = (() => {
         const soc=input.valueAsNumber;
         if(!Number.isFinite(soc)||soc<=10||soc>100){input.setCustomValidity('Oppgi faktisk ladenivå over reserven på 10 %.');input.reportValidity();input.setCustomValidity('');return;}
         stopWatch();state.visited.push(stationKey(station));state.origin={...target,label:name};
-        state.soc=soc;state.number++;state.leg=null;state.started=false;state.needsRoute=true;
+        state.soc=soc;el('soc').value=soc;manualSoc();Cockpit.updateSoc();state.number++;state.leg=null;state.started=false;state.needsRoute=true;
         persist();prepare(true);
       }));
     }
@@ -91,7 +92,7 @@ const Journey = (() => {
   }
   async function prepare(updateRoute=false){
     if(!state)return;
-    const v=++revision;preparing=true;live=null;plan=null;points=[];
+    const v=++revision;preparing=true;live=null;plan=null;points=[];Cockpit.setLeg(points);
     panel('Etappe '+state.number).append(node('p','Beregner rekkevidde og sjekker ledige CCS-punkter …'),button('Avbryt etappeplan',reset));
     try{
       if(updateRoute || state.needsRoute){
@@ -130,7 +131,7 @@ const Journey = (() => {
           retry('Ny kjørerute krever mer energi enn anslått. Beregn turen på nytt.');return;
         }
         points=actual.legs.flatMap(l=>l.points);
-        state.leg={station,metres,arrival};persist();paint();return;
+        state.leg={station,metres,arrival};persist();paint();Cockpit.showTrip();return;
       }
     }catch(error){if(v===revision)retry('Kunne ikke beregne etappen. '+error.message);}
     finally{if(v===revision)preparing=false;}
@@ -159,13 +160,25 @@ const Journey = (() => {
     // Avoid rebuilding the SOC input while the driver is entering the departure level.
     if(!el('trip').contains(document.activeElement))paint();
   }
+  function selectRestoredPlaces(){
+    for(const [id,point] of [['from',state.origin],['to',state.destination]]){
+      if(!point)continue;
+      const place={...point,label:point.label || point.lat+', '+point.lon};
+      el(id).value=place.label;chosen.set(id,place);
+    }
+    for(const input of el('operators').querySelectorAll('input'))input.checked=state.networks.includes(input.value);
+    el('strict').checked=state.strict;el('ionityCard').checked=state.ionity;
+    Cockpit.setStations(state.stations.filter(matches));
+    Places.planned(state.origin,state.destination);
+  }
   async function resume(){
     try{state=JSON.parse(sessionStorage.getItem(storage));}catch{}
     if(!state?.destination || !Array.isArray(state.stations)){reset();return;}
-    el('soc').value=state.soc;el('capacity').value=state.capacityKWh;el('use').value=state.useKWhPer100;el('departureSoc').value=state.departureSoc;
+    selectRestoredPlaces();
+    el('soc').value=state.soc;Cockpit.updateSoc();el('capacity').value=state.capacityKWh;el('use').value=state.useKWhPer100;el('departureSoc').value=state.departureSoc;
     if(!el('key').value.trim()){retry('Legg inn TomTom-nøkkelen for å gjenoppta turen.');return;}
     if(!state.leg){prepare(true);return;}
-    paint();
+    paint();Cockpit.showTrip();
     const v=revision;
     try{
       const r=await route(state.origin,state.leg.station?.position || state.destination);

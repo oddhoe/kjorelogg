@@ -1,0 +1,90 @@
+.drive-map.leaflet-container {
+  isolation: isolate;
+  background: #173a42;
+  font-family: system-ui, sans-serif;
+  color-scheme: dark;
+}
+.drive-map[data-map-theme="day"] {
+  background: #e7ebe0;
+  color-scheme: light;
+}
+/* Keep road names and geometry from the original raster legible after dark. */
+.drive-map[data-map-theme="night"][data-map-source="osm"] .leaflet-tile {
+  filter: grayscale(.85) invert(1) sepia(.68) saturate(1.45) hue-rotate(130deg) brightness(1.85) contrast(.9);
+}
+.drive-map .leaflet-control-container .leaflet-top.leaflet-right {
+  top: calc(env(safe-area-inset-top) + 64px);
+  right: max(8px, env(safe-area-inset-right));
+}
+.drive-map .leaflet-control-attribution,
+.drive-map .leaflet-control-scale-line {
+  background: rgb(13 30 34 / 88%);
+  color: #f3f8f7;
+  font: 10px/1.5 system-ui, sans-serif;
+  padding: 1px 5px;
+  border-radius: 3px;
+  margin: 0;
+}
+.drive-map .leaflet-control-attribution a { color: inherit; }
+.drive-map .leaflet-control-scale { margin-top: 6px; margin-right: 0; }
+.drive-map .leaflet-control-scale-line {
+  border: 1px solid rgb(235 249 249 / 78%);
+  border-top-width: 0;
+  border-radius: 0;
+  text-align: center;
+  text-shadow: none;
+  padding: 0 2px;
+}
+.drive-map .leaflet-control-zoom {
+  margin: 10px 0 0;
+  border: 1px solid rgb(147 190 191 / 28%);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px #08161933;
+}
+.drive-map .leaflet-control-zoom a {
+  display: grid;
+  place-items: center;
+  width: 38px; height: 38px;
+  font: 500 22px/1 system-ui, sans-serif;
+  background: rgb(13 29 33 / 93%);
+  color: #f1fbf9;
+  border: 0;
+  border-radius: 0;
+}
+.drive-map .leaflet-control-zoom a + a { border-top: 1px solid #385056; }
+.drive-map .leaflet-control-zoom a:focus-visible { outline: 2px solid #70f2c5; outline-offset: -3px; }
+.drive-map .leaflet-control-zoom a:hover { background: #274148; }
+.drive-map .leaflet-control-zoom a.leaflet-disabled { color: #839698; }
+.drive-location-marker, .drive-route-marker, .drive-charger-marker { box-sizing: border-box; }
+.drive-location-marker {
+  border-radius: 50%;
+  border: 3px solid white;
+  background: #268df0;
+  box-shadow: 0 0 0 7px rgb(55 163 255 / 24%), 0 1px 6px #072c48;
+}
+.drive-route-marker { border: 3px solid #fff; border-radius: 50%; background: #125247; box-shadow: 0 1px 5px #112d34; }
+.drive-route-marker.goal { border-radius: 5px; background: #007657; }
+.drive-charger-marker {
+  display: grid; place-items: center; color: #fff5ca; background: #75510d;
+  border: 2px solid #ffdf82; border-radius: 50%; box-shadow: 0 2px 5px #0b222a99;
+}
+.drive-charger-marker:focus-visible { outline: 3px solid white; }
+.drive-map .leaflet-popup-content-wrapper,
+.drive-map .leaflet-popup-tip { background: #15292d; color: #f1f8f6; }
+.drive-map .leaflet-popup-content { font: 14px/1.5 system-ui, sans-serif; }
+.drive-map .leaflet-popup-close-button { color: #f0f7f6; }
+.drive-map-notice {
+  position: absolute; top: calc(env(safe-area-inset-top) + 70px); left: 12px; z-index: 800;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  max-width: min(55%, 200px); padding: 7px 10px; border-radius: 8px;
+  background: #122b30ee; color: #e2efef; font: 12px/1.4 system-ui, sans-serif;
+}
+.drive-map-notice[hidden] { display: none; }
+.drive-map .drive-map-notice button {
+  color: #8ee6c7; background: transparent; min-height: 28px; padding: 0;
+  text-decoration: underline; font: inherit; border: 0;
+}
+@media (min-width: 720px), (orientation: landscape) {
+  .drive-map-notice { left: calc(min(40vw, 410px) + 36px); }
+}
