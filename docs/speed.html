@@ -46,6 +46,41 @@ body{position:fixed;inset:0;padding:calc(10px + var(--safeTop)) 12px calc(10px +
 #tapToStart{position:fixed;inset:0;z-index:10;display:none;place-items:center;padding:22px;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);pointer-events:none}#tapToStart.show{display:grid}.startBox{display:grid;gap:12px;justify-items:center;text-align:center;max-width:430px;padding:24px;border:1px solid rgba(255,255,255,.22);border-radius:28px;background:rgba(255,255,255,.08);box-shadow:0 30px 80px rgba(0,0,0,.55);pointer-events:auto}.startBox .unit-switch{justify-content:center;background:rgba(255,255,255,.1)}.startTitle{font-size:28px;font-weight:950}.startText{color:var(--muted);line-height:1.35;font-size:16px}.startBtn{width:100%;min-height:58px;border:0;border-radius:18px;background:#fff;color:#000;font-size:19px;font-weight:950}
 @media(max-width:430px){body{padding-left:8px;padding-right:8px}.main{padding-left:8px;padding-right:8px}.sign-row{gap:12px}.speed-sign{width:128px;height:128px;border-width:13px;font-size:50px}.info-panel{min-width:205px}.gps-line span{font-size:13px}.gps-line strong{font-size:15px}.altitude-line span{font-size:15px}.altitude-line strong{font-size:20px}}
 @media(max-width:520px){.topbar{align-items:stretch}.unit-switch{flex-shrink:0}.unit-option{min-width:44px;padding:0 8px}}
+@media (orientation:landscape){
+  body{
+    height:100dvh;
+    padding:max(6px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+            max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  }
+  .app{width:100%;grid-template-rows:auto minmax(0,1fr);gap:6px}
+  .main{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+    grid-template-rows:minmax(0,1fr);
+    padding:clamp(6px,1.8dvh,16px);gap:clamp(6px,1.5vw,24px);
+  }
+  .speed-wrap,.sign-row{min-width:0;min-height:0;container-type:size}
+  .speedometer{width:min(100cqw,100cqh);grid-template-columns:minmax(0,1fr)}
+  .speedometer:before{inset:6%}
+  .speedometer:after{inset:13%}
+  .speed-content{width:84%;grid-template-columns:minmax(0,1fr);gap:1cqmin}
+  .speed{font-size:34cqmin}
+  .unit{font-size:clamp(12px,5.5cqmin,30px)}
+  .roadline,.subline{min-height:0;max-width:100%;font-size:clamp(12px,5cqmin,24px)}
+  .subline{font-size:clamp(11px,4.4cqmin,20px);white-space:normal;overflow-wrap:anywhere}
+  .sign-row{
+    display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);
+    gap:clamp(6px,1.3vw,24px);justify-items:center;
+  }
+  .speed-sign,.speed-sign.unknown,.speed-sign.marine,.speed-sign.marine.limit{
+    --sign-size:min(38cqw,80cqh,320px);
+    width:var(--sign-size);height:var(--sign-size);
+    border-width:calc(var(--sign-size)*.095);font-size:calc(var(--sign-size)*.34);
+  }
+  .info-panel{width:100%;min-width:0;max-width:none;gap:clamp(4px,2cqh,16px)}
+  .info-line{flex-wrap:wrap;gap:2px 8px;padding:clamp(5px,3cqh,16px) clamp(7px,2cqw,16px)}
+  .info-line strong{font-size:clamp(14px,5cqw,28px);white-space:normal}
+  .data-credit{overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
