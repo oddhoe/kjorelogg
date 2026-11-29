@@ -65,7 +65,7 @@ for(const id of ['from','to']) {
   const field=el(id); let pending;
   field.addEventListener('input',()=>{
     const query=field.value.trim();
-    if(current){stopWatch();stopSpeed();el('result').hidden=true;current=null;}
+    if(current){Journey.reset();stopWatch();stopSpeed();el('result').hidden=true;current=null;}
     chosen.delete(id);clearTimeout(pending);showOptions(id,[]);
     if(query.length<2 || coordinates(query)) return;
     el(id+'List').textContent='Søker …';
@@ -129,9 +129,9 @@ async function route(a,b,details=true){
 }
 function stopWatch(){selected=null; generation++; clearInterval(timer); el('follow').hidden=true;}
 el('end').onclick=stopWatch;
-function watch(p){
+function watch(p,scroll=true){
   stopWatch(); selected=p; const version=generation;
-  el('follow').hidden=false; el('watchName').textContent=p.poi.name; el('follow').scrollIntoView();
+  el('follow').hidden=false; el('watchName').textContent=p.poi.name; if(scroll)el('follow').scrollIntoView();
   let running=false;
   async function tick(){
     if(running || version!==generation || document.hidden) return;
@@ -142,13 +142,11 @@ function watch(p){
       const seconds=r.summary.travelTimeInSeconds;
       let msg='Ankomst om ca. '+Math.ceil(seconds/60)+' min. ';
       if(Lade.due(seconds)){
-        const id=p.dataSources?.chargingAvailability?.id;
-        if(id){
-          const live=await api('search/2/chargingAvailability.json',{chargingAvailability:id,connectorSet:Lade.ccs});
-          const count=Lade.available(live,Lade.ccs);
-          msg+=count===null?'Ledighet ukjent.':count+' CCS-ladepunkt rapportert ledig.';
-          msg+=' Oppslag kl. '+new Date().toLocaleTimeString('nb-NO');
-        }else msg+='Operatørstatus mangler.';
+        const status=await LegStatus.check(api,p);
+        if(version!==generation)return;
+        msg+=status.state==='unknown'?status.reason:status.count+' CCS-punkt rapportert ledig.';
+        msg+=' Oppslag kl. '+new Date(status.checkedAt).toLocaleTimeString('nb-NO');
+        Journey.arrivalStatus(p,status);
       }else msg+='Ledighet sjekkes fra fem minutter før ankomst.';
       if(version===generation) el('watchState').textContent=msg;
     }catch(e){if(version===generation) el('watchState').textContent='Ledighet ukjent. '+e.message;}
@@ -156,7 +154,7 @@ function watch(p){
   }
   el('watchState').textContent='Henter GPS og kjøretid …'; tick(); timer=setInterval(tick,30000);
 }
-function draw(points){
+function draw(points,container=el('map')){
   const width=640,height=360;
   const projected=points.map(p=>Lade.mercator(p.latitude,p.longitude));
   const bounds=a=>a.reduce(([lo,hi],n)=>[Math.min(lo,n),Math.max(hi,n)],[Infinity,-Infinity]);
@@ -177,13 +175,10 @@ function draw(points){
   const line=document.createElementNS(ns,'polyline'); line.setAttribute('points',points.map((_,i)=>xy(i).join(',')).join(' '));
   for(const [k,v] of Object.entries({fill:'none',stroke:'#16745e','stroke-width':4})) line.setAttribute(k,v);
   svg.append(line); for(const i of [0,points.length-1]){const [cx,cy]=xy(i),c=document.createElementNS(ns,'circle'); c.setAttribute('cx',cx);c.setAttribute('cy',cy);c.setAttribute('r',6);c.setAttribute('fill',i?'#243942':'#ed803e');svg.append(c);}
-  el('map').replaceChildren(svg,caption);
+  container.replaceChildren(svg,caption);
 }
 function navigation(position){
-  const box=node('div','');box.className='navlinks';
-  const go=node('a','Kjør til målet i TomTom GO');go.href=Lade.tomtom(position);
-  const apple=node('a','Kjør med Apple Kart');apple.href=Lade.directions(position);
-  box.append(go,apple);return box;
+  return TomTomNav.controls(position);
 }
 let speedWatch=null,expireSpeed;
 function stopSpeed(){
@@ -206,6 +201,27 @@ function article(name,info,position){
   const a=node('article','');a.append(node('strong',name),node('p',info));
   a.append(navigation(position));return a;
 }
+function stationArticle(p){
+  const hold=Lade.payment(p,el('ionityCard').checked);
+  const payment=hold===null?'Ukjent reservasjon':hold===0?'IONITYs eget RFID-kort · 0 kr':'Mer Connect · 300 kr';
+  const distance=Number.isFinite(p.detourOffset)?'Ca. '+Math.round(p.detourOffset/1000)+' km fra start til avkjøring · ':'';
+  const a=article(p.poi.name,distance+payment,p.position);
+  const b=node('button','Følg ledighet til dette stoppet');
+  b.className='light';b.onclick=()=>watch(p);
+  a.append(document.createElement('br'),b);return a;
+}
+function hotelArticle({hotel,station,distance,onsite}){
+  const a=article(hotel.poi.name,onsite?.text || '',hotel.position);
+  if(onsite){
+    const link=node('a','Kilde til hotellading');link.href=onsite.source;
+    link.target='_blank';link.rel='noopener noreferrer';a.append(link);
+  }
+  if(station){
+    const types=[...new Set(Lade.hotelSockets(station).map(c=>(c.connectorType===Lade.ccs?'CCS DC':'Type 2 AC')+' '+c.ratedPowerKW+' kW'))];
+    a.append(node('p',station.poi.name+' · '+types.join(', ')+' · '+Math.round(distance)+' m i luftlinje fra hotellet.'));
+  }
+  return a;
+}
 function render(){
   if(!current) return;
   const {stations,hotels,chargers,r}=current;
@@ -215,36 +231,70 @@ function render(){
   const kwh=r.summary.lengthInMeters/100000*use;
   el('energy').textContent=cap>0 && use>0 && Number.isFinite(soc)?'Anslått forbruk '+kwh.toFixed(1)+' kWh · '+(soc*cap/100>=kwh?'anslått '+Math.round(soc-100*kwh/cap)+' % ved mål uten lading.':'trenger minst '+(kwh-soc*cap/100).toFixed(1)+' kWh ekstra uten reserve.'):'Fyll inn bilverdier for energianslag.';
   el('stops').replaceChildren();
-  for(const p of stops){
-    const hold=Lade.payment(p,el('ionityCard').checked);
-    const a=article(p.poi.name,'Ca. '+Math.round(p.detourOffset/1000)+' km fra start til avkjøring · '+(hold===null?'Ukjent reservasjon':hold===0?'IONITYs eget RFID-kort · 0 kr':'Mer Connect · 300 kr'),p.position);
-    const b=node('button','Følg ledighet til dette stoppet'); b.className='light';b.onclick=()=>watch(p);a.append(document.createElement('br'),b);el('stops').append(a);
+  for(const p of stops) el('stops').append(stationArticle(p));
+  if(!stops.length){
+    const empty=current.loading?'Søker langs ruten …':current.stationError?'Søket etter ladestasjoner mislyktes. '+current.stationError:
+      stations.length?'Ingen av de hentede CCS-stasjonene passer valgte avtaler og filter.':'Søket returnerte ingen CCS-stasjoner langs ruten.';
+    el('stops').textContent=empty;
   }
-  if(!stops.length) el('stops').textContent='Ingen treff med valgte avtaler og betalingsfilter.';
+  if(!el('strict').checked){
+    const others=stations.filter(p=>!Lade.network(p));
+    if(others.length){
+      const group=document.createElement('details');
+      group.append(node('summary','Øvrige CCS-stasjoner ('+others.length+')'));
+      for(const p of others) group.append(stationArticle(p));
+      el('stops').append(group);
+    }
+  }
   el('hotels').replaceChildren();
-  for(const h of hotels){
-    const nearby=chargers.map(p=>({p,d:Lade.distance(h.position,p.position)})).filter(x=>x.d<=250 && Lade.hotelSockets(x.p).length).sort((a,b)=>a.d-b.d);
-    if(!nearby.length) continue;
-    const {p,d}=nearby[0], types=[...new Set(Lade.hotelSockets(p).map(c=>(c.connectorType===Lade.ccs?'CCS DC':'Type 2 AC')+' '+c.ratedPowerKW+' kW'))];
-    el('hotels').append(article(h.poi.name,p.poi.name+' · '+types.join(', ')+' · '+Math.round(d)+' m i luftlinje. Gjestetilgang og betalingsvilkår må bekreftes.',h.position));
-  }
-  if(!el('hotels').children.length) el('hotels').textContent='Ingen hotelltreff innen 250 m fra registrert 11/22 kW-lader i søkeresultatet.';
+  for(const match of HotelSearch.matches(hotels,chargers)) el('hotels').append(hotelArticle(match));
+  if(!el('hotels').children.length) el('hotels').textContent=current.loading?'Søker etter hotellading …':
+    current.hotelErrors?.length?'Hotellsøket er ufullstendig. Ingen bekreftede treff i dataene som ble hentet.':
+    'Ingen hotelltreff med dokumentert lading eller registrert 11/22 kW-lader innen 1 km.';
+
 }
-for(const id of ['operators','strict','ionityCard','soc','capacity','use']) el(id).addEventListener('input',()=>{if(selected)stopWatch(); render();});
+for(const id of ['operators','strict','ionityCard','soc','capacity','use','departureSoc']) el(id).addEventListener('input',()=>{if(selected)stopWatch(); render();if(current && !current.loading)Journey.reconfigure(current.r,current.a,current.b,current.stations);});
 el('plan').onsubmit=async e=>{
-  e.preventDefault(); if(busy)return; busy=true;stopWatch();current=null;el('result').hidden=true;el('submit').disabled=true;
+  e.preventDefault(); if(busy)return; busy=true;Journey.reset();stopWatch();current=null;el('result').hidden=true;el('submit').disabled=true;
   try{
     el('message').textContent='Henter kjørerute …';
     const [a,b]=await Promise.all([locate('from'),locate('to')]);
     const r=await route(a,b), pts=r.legs.flatMap(l=>l.points);
-    document.activeElement?.blur();hideKey();draw(pts);el('nav').replaceChildren(navigation(b));el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
-    current={r,stations:[],hotels:[],chargers:[]};render();el('result').hidden=false;
+    document.activeElement?.blur();hideKey();draw(pts);el('nav').replaceChildren();el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
+    current={r,a,b,stations:[],hotels:[],chargers:[],loading:true};render();el('result').hidden=false;
     el('message').textContent='Søker etter ladere og hoteller …';
     const step=Math.max(1,Math.ceil(pts.length/1000)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
-    const along=(q,params)=>api('search/2/searchAlongRoute/'+q+'.json',{maxDetourTime:600,limit:20,detourOffset:true,...params},{route:{points}}).then(d=>d.results);
-    const jobs=await Promise.allSettled([along('charging%20station',{categorySet:7309,connectorSet:Lade.ccs}),along('hotel',{categorySet:7314}),along('charging%20station',{categorySet:7309,connectorSet:[...Lade.ac,Lade.ccs].join(','),minPowerKW:11,maxPowerKW:22})]);
-    const fields=['stations','hotels','chargers'];if(!current || current.r!==r)return; jobs.forEach((job,i)=>{if(job.status==='fulfilled')current[fields[i]]=job.value;});
-    render();el('message').textContent=jobs.some(j=>j.status==='rejected')?'Ufullstendig søk. '+jobs.filter(j=>j.status==='rejected').map(j=>j.reason.message).join(' '):'Viser treff i rutekorridoren. © TomTom';
+    const along=params=>Corridor.search(api,{maxDetourTime:600,limit:20,spreadingMode:'plan',...params},{route:{points}}).then(d=>d.results);
+    const jobs=await Promise.allSettled([
+      Corridor.stations(api,pts),
+      along({categorySet:7314}),
+      along({categorySet:7309,connectorSet:[...Lade.ac,Lade.ccs].join(','),minPowerKW:11,maxPowerKW:22}),
+      HotelSearch.destination(api,b)
+    ]);
+    if(!current || current.r!==r)return;
+    const [stops,hotels,chargers,area]=jobs;
+    current.loading=false;
+    const errors=[];
+    if(stops.status==='fulfilled'){
+      current.stations=stops.value.stations;
+      if(stops.value.failedSections) errors.push('Ladestasjoner mangler for '+stops.value.failedSections+' av '+stops.value.totalSections+' rutedeler.');
+    }else{
+      current.stationError=stops.reason.message;
+      errors.push('Ladestasjoner: '+current.stationError);
+    }
+    const hotelErrors=[];
+    if(hotels.status==='fulfilled')current.hotels=hotels.value;else hotelErrors.push('Hoteller langs ruten: '+hotels.reason.message);
+    if(chargers.status==='fulfilled')current.chargers=chargers.value;else hotelErrors.push('Hotelladere langs ruten: '+chargers.reason.message);
+    if(area.status==='fulfilled'){
+      current.hotels.push(...area.value.hotels);
+      current.chargers.push(...area.value.chargers);
+      hotelErrors.push(...area.value.errors);
+    }else hotelErrors.push('Hoteller ved reisemålet: '+area.reason.message);
+    current.hotelErrors=hotelErrors;
+    Journey.begin(r,a,b,current.stations);
+    errors.push(...hotelErrors);
+    render();el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
+
   }catch(e){el('message').textContent=e.message;}finally{busy=false;el('submit').disabled=false;}
 };
 el('obd').onclick=()=>{
@@ -254,3 +304,5 @@ el('obd').onclick=()=>{
 window.obdFrame=frame=>{const soc=Lade.parseSoc(frame);if(soc===null){el('battery').textContent='Ingen gyldig SOC i siste OBD-svar.';return;}lastSample=Date.now();el('soc').value=soc;el('battery').textContent='OBD-II · rå batteriprosent '+soc+' % · '+new Date().toLocaleTimeString('nb-NO');render();};
 window.obdStatus=s=>{el('battery').textContent=s;};
 setInterval(()=>{if(lastSample && Date.now()-lastSample>45000){lastSample=0;el('battery').textContent='OBD-data er utløpt. Kontroller sist viste verdi før planlegging.';}},5000);
+
+Journey.resume();
