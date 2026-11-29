@@ -22,13 +22,34 @@ function coordinates(value) {
   const match=value.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
   if(match && Math.abs(+match[1])<=90 && Math.abs(+match[2])<=180) return {lat:+match[1],lon:+match[2],label:value};
 }
-async function suggestions(value) {
+async function tomtomSuggestions(value) {
   const data=await api('search/2/search/'+encodeURIComponent(value)+'.json',{
     countrySet:'NO,SE,DK',typeahead:true,idxSet:'Geo,PAD,Addr,Str',limit:6
   });
   return data.results.filter(r=>r.position && r.address).map(r=>({
     ...r.position,label:[r.address.freeformAddress || r.address.municipality,r.address.country].filter(Boolean).join(', ')
   })).filter(r=>r.label);
+}
+const addressCache=new Map();
+async function suggestions(value) {
+  const cacheKey=value.trim().toLowerCase();
+  if(addressCache.has(cacheKey)) return addressCache.get(cacheKey);
+  const url=new URL('https://photon.komoot.io/api/');
+  url.search=new URLSearchParams({q:value,bbox:'4,54,32,72',limit:12});
+  let options=[];
+  try {
+    const response=await fetch(url,{signal:AbortSignal.timeout(6500),referrerPolicy:'no-referrer'});
+    if(!response.ok) throw Error('Adresseoppslaget svarte '+response.status);
+    options=Lade.photonPlaces(await response.json(),value);
+  } catch(error) {
+    if(!el('key').value.trim()) throw error;
+  }
+  if(!options.length && el('key').value.trim()) options=await tomtomSuggestions(value);
+  if(options.length) {
+    if(addressCache.size>=50) addressCache.delete(addressCache.keys().next().value);
+    addressCache.set(cacheKey,options);
+  }
+  return options;
 }
 function showOptions(id,options) {
   const list=el(id+'List');
@@ -46,13 +67,17 @@ for(const id of ['from','to']) {
     const query=field.value.trim();
     if(current){stopWatch();stopSpeed();el('result').hidden=true;current=null;}
     chosen.delete(id);clearTimeout(pending);showOptions(id,[]);
-    if(query.length<2 || coordinates(query) || !el('key').value.trim()) return;
+    if(query.length<2 || coordinates(query)) return;
+    el(id+'List').textContent='Søker …';
     pending=setTimeout(async()=>{
       try {
         const options=await suggestions(query);
-        if(field.value.trim()===query && !chosen.has(id)) showOptions(id,options);
+        if(field.value.trim()===query && !chosen.has(id)){
+          showOptions(id,options);
+          if(!options.length) el(id+'List').textContent='Ingen treff. Prøv sted, adresse eller postnummer.';
+        }
       } catch { if(field.value.trim()===query) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
-    },300);
+    },450);
   });
 }
 async function locate(id){
@@ -65,13 +90,38 @@ async function locate(id){
   showOptions(id,options);el(id).focus();
   throw Error('Velg adressen i trefflisten og beregn ruten på nytt.');
 }
+const storageKey='mg4-ladeplan.tomtom-key';
+const keyInput=el('key');
 function hideKey() {
-  if(!el('key').value.trim()) return;
-  el('keyBox').hidden=true;el('keyEdit').hidden=false;
+  if(!keyInput.value.trim()) return;
+  el('keyBox').hidden=true;
+  el('keyEdit').hidden=false;
 }
-el('keyDone').onclick=hideKey;
-el('key').addEventListener('change',hideKey);
-el('keyEdit').onclick=()=>{el('keyBox').hidden=false;el('keyEdit').hidden=true;el('key').focus();};
+function saveKey() {
+  const value=keyInput.value.trim();
+  if(!value) return;
+  keyInput.value=value;
+  try {
+    localStorage.setItem(storageKey,value);
+    el('keyStatus').textContent='Nøkkel lagret på denne enheten.';
+  } catch {
+    el('keyStatus').textContent='Nøkkelen brukes i denne fanen. Nettleseren tillot ikke lagring.';
+  }
+  hideKey();
+}
+try {
+  const saved=localStorage.getItem(storageKey);
+  if(saved){keyInput.value=saved;hideKey();el('keyStatus').textContent='Nøkkel lagret på denne enheten.';}
+} catch {}
+el('keyDone').onclick=saveKey;
+keyInput.addEventListener('change',saveKey);
+keyInput.addEventListener('paste',()=>setTimeout(saveKey,0));
+keyInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveKey();}});
+el('keyEdit').onclick=()=>{el('keyBox').hidden=false;el('keyEdit').hidden=true;keyInput.focus();};
+el('keyRemove').onclick=()=>{
+  try {localStorage.removeItem(storageKey);} catch {el('keyStatus').textContent='Kunne ikke fjerne lagret nøkkel.';return;}
+  keyInput.value='';el('keyStatus').textContent='Lagret nøkkel fjernet.';keyInput.focus();
+};
 async function route(a,b,details=true){
   const data=await api('routing/1/calculateRoute/'+[a,b].map(p=>p.lat+','+p.lon).join(':')+'/json',{traffic:true,routeRepresentation:details?'polyline':'summaryOnly'});
   if(!data.routes?.length) throw Error('Fant ingen kjørbar rute.');

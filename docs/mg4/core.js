@@ -40,6 +40,25 @@ const Lade = (() => {
   }
   function tomtom(p){return 'tomtomgo://x-callback-url/navigate?destination='+p.lat+','+p.lon;}
   function speed(mps){return Number.isFinite(mps) && mps>=0 ? Math.round(mps*3.6) : null;}
-  return {speed,tomtom,mercator,directions,due,ccs,ac,operators,network,payment,eligible,hotelSockets,available,distance,parseSoc};
+  function photonPlaces(data, query='') {
+    const countries={SE:'Sverige',NO:'Norge',DK:'Danmark'};
+    const results=[],labels=new Set();
+    const exactPlace=f=>f.properties?.osm_key==='place' && f.properties.name?.toLowerCase()===query.toLowerCase();
+    const features=[...(data.features || [])].sort((a,b)=>Number(exactPlace(b))-Number(exactPlace(a)));
+    for(const feature of features) {
+      const p=feature.properties || {}, country=countries[p.countrycode?.toUpperCase()];
+      const [lon,lat]=feature.geometry?.coordinates || [];
+      if(!country || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const street=[p.street,p.housenumber].filter(Boolean).join(' ');
+      const name=street || p.name;
+      if(!name) continue;
+      const label=[...new Set([name,p.city || p.district,p.county || p.state,country].filter(Boolean))].join(', ');
+      if(labels.has(label)) continue;
+      labels.add(label);results.push({lat,lon,label});
+      if(results.length===6) break;
+    }
+    return results;
+  }
+  return {photonPlaces,speed,tomtom,mercator,directions,due,ccs,ac,operators,network,payment,eligible,hotelSockets,available,distance,parseSoc};
 })();
 if(typeof module !== 'undefined') module.exports=Lade;
