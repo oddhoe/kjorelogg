@@ -20,10 +20,16 @@ const DriveMap = (() => {
       worldCopyJump: true, zoomSnap: 0.5
     });
     container.classList.add('drive-map');
+    const futureLayer = L.layerGroup().addTo(map);
     const routeLayer = L.layerGroup().addTo(map);
     const stationsLayer = L.layerGroup().addTo(map);
+    const endpointsLayer = L.layerGroup().addTo(map);
+    const alternativesLayer = L.layerGroup();
+    let showingOptions = false, stationsVisible = true, optionsBounds;
+    let destination = null;
     let routeLine, positionMarker, activeBase, fallback = false, theme = 'night';
-    let framed = null, fitting = false;
+    let framed = null, fitting = false, driving = false, following = false;
+    let futureBounds = L.latLngBounds([]), fullFrame = true;
     try { if (localStorage.getItem('mg4-ladeplan.map-theme') === 'day') theme = 'day'; } catch {}
     key = String(key || '').trim();
 
@@ -82,6 +88,21 @@ const DriveMap = (() => {
     // Fit the line in the exposed map beside/beyond the floating sheet.
     function padding() {
       const rect = container.getBoundingClientRect();
+      if (driving) {
+        const panels = ['driveInstruction','driveReadings','driveArrival']
+          .map(id => document.getElementById(id)?.getBoundingClientRect()).filter(r => r?.width && r.height);
+        if (rect.width > rect.height && panels.length) {
+          const right = Math.max(...panels.map(r => r.right));
+          return {paddingTopLeft: [Math.min(rect.width * .58, right - rect.left + 12), 44],
+            paddingBottomRight: [42, 36]};
+        }
+        const top = Math.max(30, ...panels.filter(r => r.top < rect.top + rect.height * .5)
+          .map(r => r.bottom - rect.top + 10));
+        const bottom = Math.max(40, ...panels.filter(r => r.top >= rect.top + rect.height * .5)
+          .map(r => rect.bottom - r.top + 10));
+        return {paddingTopLeft: [24, Math.min(top, rect.height * .37)],
+          paddingBottomRight: [34, Math.min(bottom, rect.height * .4)]};
+      }
       const panel = document.querySelector('#plannerSheet')?.getBoundingClientRect();
       let left = 24, bottom = 24;
       if (panel?.width && panel.right > rect.left && panel.top < rect.bottom) {
@@ -95,7 +116,9 @@ const DriveMap = (() => {
     function centerOn(point, zoom) {
       const {paddingTopLeft: a, paddingBottomRight: b} = padding();
       const center = map.project(point, zoom).subtract([(a[0] - b[0]) / 2, (a[1] - b[1]) / 2]);
-      map.setView(map.unproject(center, zoom), zoom, {animate: false});
+      fitting = true;
+      try { map.setView(map.unproject(center, zoom), zoom, {animate: false}); }
+      finally { fitting = false; }
     }
 
     function getCenter() {
@@ -105,71 +128,206 @@ const DriveMap = (() => {
       return {lat: point.lat, lon: point.wrap().lng};
     }
 
-    function fit() {
+    function fit(whole = fullFrame) {
+      fullFrame = whole;
       if (!routeLine) return;
+      const bounds = L.latLngBounds(routeLine.getLatLngs());
+      if (whole && futureBounds.isValid()) bounds.extend(futureBounds);
       fitting = true;
-      try { map.fitBounds(routeLine.getBounds(), {...padding(), maxZoom: 16, animate: false}); }
+      try { map.fitBounds(bounds, {...padding(), maxZoom: 16, animate: false}); }
       finally { fitting = false; }
       framed = 'route';
     }
-    function setRoute(points, {fit: shouldFit = true} = {}) {
+    function setFuturePaths(paths) {
+      futureLayer.clearLayers();
+      futureBounds = L.latLngBounds([]);
+      for (const points of paths) {
+        const path = points.map(coordinates).filter(Boolean);
+        if (path.length < 2) continue;
+        const line = L.polyline(path, {className: 'future-road', color: '#aeb5bd',
+          weight: 5, opacity: .88, interactive: false}).addTo(futureLayer);
+        line.bringToBack();
+        futureBounds.extend(line.getBounds());
+      }
+      if (framed === 'route' && fullFrame && !driving) fit(true);
+    }
+    function drawEndpoints() {
+      endpointsLayer.clearLayers();
+      if (!routeLine) return;
+      const path = routeLine.getLatLngs();
+      function add(coord, name, type, caption) {
+        const icon = L.divIcon({className: 'drive-route-marker ' + type, iconSize: [18,18]});
+        const marker = L.marker(coord, {icon, title:name, alt:name, interactive:false, keyboard:false})
+          .addTo(endpointsLayer);
+        if (caption) marker.bindTooltip(caption, {permanent:true,direction:'top',offset:[0,-10],className:'route-soc'});
+      }
+      const percent = soc => Number.isFinite(soc) && soc >= 0 && soc <= 100 ? Math.round(soc) + ' %' : '';
+      add(path[0], 'Start', 'start', percent(destination?.originSoc));
+      const last = path[path.length - 1];
+      const goal = coordinates(destination?.position);
+      if (goal) {
+        add(goal, destination.name || 'Reisemål', 'destination', percent(destination.arrivalSoc));
+        if (map.distance(goal, last) > 50) add(last,'Etappemål','goal');
+      } else add(last,'Etappemål','goal');
+    }
+    function setDestination(end) {
+      destination = end || null;
+      drawEndpoints();
+    }
+    function setRoute(points, {fit: shouldFit = true, whole = true} = {}) {
       if (framed === 'route') framed = null;
       routeLayer.clearLayers();
+      endpointsLayer.clearLayers();
       routeLine = null;
       const path = (points || []).map(coordinates).filter(Boolean);
       if (path.length < 2) return;
-      L.polyline(path, {color: '#073c42', weight: 9, opacity: 0.9, interactive: false}).addTo(routeLayer);
-      routeLine = L.polyline(path, {color: '#69f1bd', weight: 5, opacity: 1, interactive: false}).addTo(routeLayer);
-      for (const [coord, label, type] of [[path[0], 'Start', 'start'], [path[path.length-1], 'Mål', 'goal']]) {
-        const icon = L.divIcon({className: 'drive-route-marker ' + type, iconSize: [18,18]});
-        L.marker(coord, {icon, title: label, alt: label, interactive: false, keyboard: false}).addTo(routeLayer);
-      }
-      if (shouldFit) fit();
+      L.polyline(path, {className:'active-road-border', color: '#afdcff',
+        weight: 9, opacity: .94, interactive: false}).addTo(routeLayer);
+      routeLine = L.polyline(path, {className:'active-road', color: '#2079ef',
+        weight: 5, opacity: 1, interactive: false}).addTo(routeLayer);
+      drawEndpoints();
+      if (shouldFit) fit(whole);
     }
-    function setStations(stations) {
+    function setStations(stations, plannedStops = []) {
       stationsLayer.clearLayers();
-      const icon = L.divIcon({className: 'drive-charger-marker', html: bolt, iconSize: [30,30]});
-      for (const station of stations || []) {
-        const coord = coordinates(station.position);
-        if (!coord) continue;
-        const title = station.poi?.name || 'Ladestasjon';
+      const seen = new Set();
+      function add(station, leg) {
+        const coord = coordinates(station?.position);
+        if (!coord) return;
+        const id = station.id || coord.join(',');
+        if (seen.has(id)) return;
+        seen.add(id);
+        const name = station.poi?.name || 'Ladestasjon';
         const popup = document.createElement('div');
-        const name = document.createElement('strong');
-        name.textContent = title;
-        popup.append(name);
-        if (station.address?.freeformAddress) {
-          const address = document.createElement('div');
-          address.textContent = station.address.freeformAddress;
-          popup.append(address);
+        const heading = document.createElement('strong');
+        heading.textContent = name;
+        popup.append(heading);
+        const notes = [];
+        let minutes = '';
+        if (leg) {
+          notes.push('Planlagt ladestopp');
+          if (Number.isFinite(leg.arrivalSoc)) notes.push(Math.round(leg.arrivalSoc) + ' % ved ankomst');
+          if (Number.isFinite(leg.chargeMinutes) && leg.chargeMinutes > 0) {
+            minutes = 'ca. ' + Math.ceil(leg.chargeMinutes) + ' min';
+            notes.push('Anslått ladetid ' + minutes);
+          }
         }
-        L.marker(coord, {icon, title, alt: title}).bindPopup(popup, {maxWidth: 245}).addTo(stationsLayer);
+        if (station.address?.freeformAddress) notes.push(station.address.freeformAddress);
+        for (const note of notes) {
+          const text = document.createElement('div');
+          text.textContent = note;
+          popup.append(text);
+        }
+        const label = leg ? 'Planlagt ladestopp · ' + name : name;
+        const icon = L.divIcon({className: 'drive-charger-marker ' + (leg ? 'planned' : 'optional'),
+          html: bolt, iconSize: leg ? [32,32] : [24,24]});
+        const marker = L.marker(coord, {icon, title: label, alt: label, zIndexOffset: leg ? 400 : 0})
+          .bindPopup(popup, {maxWidth: 245}).addTo(stationsLayer);
+        if (minutes) marker.bindTooltip(minutes, {permanent: true, direction:'right', offset:[11,0], className:'charge-duration'});
       }
+      for (const leg of plannedStops) add(leg.station, leg);
+      for (const station of stations || []) add(station, null);
+    }
+    function fitAlternatives() {
+      if(!optionsBounds?.isValid()) return;
+      fitting=true;
+      try {map.fitBounds(optionsBounds,{...padding(),maxZoom:16,animate:false});}
+      finally{fitting=false;}
+      framed='alternatives';
+    }
+    function previewAlternatives(routes, selected = 0) {
+      const primaryLayers=[futureLayer,routeLayer,endpointsLayer];
+      alternativesLayer.clearLayers();
+      if(!routes.length){
+        if(showingOptions){
+          showingOptions=false;optionsBounds=null;
+          map.removeLayer(alternativesLayer);
+          primaryLayers.forEach(layer=>layer.addTo(map));
+          if(stationsVisible)stationsLayer.addTo(map);
+          if(!driving)fit();
+        }
+        return;
+      }
+      showingOptions=true;
+      [...primaryLayers,stationsLayer].forEach(layer=>map.removeLayer(layer));
+      alternativesLayer.addTo(map);
+      const bounds=L.latLngBounds([]);
+      const order=routes.map((_,i)=>i).filter(i=>i!==selected).concat(selected);
+      for(const i of order){
+        const path=routes[i].legs.flatMap(l=>l.points).map(coordinates).filter(Boolean);
+        if(path.length<2)continue;
+        const active=i===selected;
+        const line=L.polyline(path,{color:active?'#1887ff':'#dc96fa',weight:active?6:4,
+          dashArray:active?null:'9 6',opacity:active?1:.85,interactive:false,
+          className:active?'selected-alternative':'other-alternative'}).addTo(alternativesLayer);
+        bounds.extend(line.getBounds());
+        const point=path[Math.round((path.length-1)*(.36 + (i%3)*.13))];
+        const delta=Math.round((routes[i].summary.travelTimeInSeconds-routes[0].summary.travelTimeInSeconds)/60);
+        const title=i?'Alt. '+i+(delta?' · '+(delta>0?'+':'')+delta+' min':''):'Hovedrute';
+        L.tooltip({permanent:true,direction:'top',className:'route-option-caption'})
+          .setLatLng(point).setContent(title).addTo(alternativesLayer);
+      }
+      optionsBounds=bounds;
+      fitAlternatives();
+    }
+    function setDriving(on) {
+      if (driving === Boolean(on)) return;
+      driving = Boolean(on);
+      following = driving;
+      framed = null;
+      if (driving) requestAnimationFrame(placeDriveCredits);
+      else fit(true);
     }
     function setPosition(location, {center = false} = {}) {
       const coord = coordinates(location);
       if (!coord) return;
       if (positionMarker) positionMarker.setLatLng(coord);
       else {
-        const icon = L.divIcon({className: 'drive-location-marker', iconSize: [20,20]});
+        const icon = L.divIcon({className: 'drive-location-marker', iconSize: [22,22], html: '<i></i>'});
         positionMarker = L.marker(coord, {icon, title: 'Din posisjon', alt: 'Din posisjon', zIndexOffset: 900,
           keyboard: false, interactive: false}).addTo(map);
       }
-      if (center) { centerOn(coord, 15); framed = 'position'; }
+      const marker = positionMarker.getElement();
+      marker.title = typeof location.source === 'string' && location.source.trim()
+        ? 'Posisjon · ' + location.source : 'Din posisjon';
+      const heading = Number.isFinite(location.heading) && location.heading >= 0 && location.heading < 360;
+      marker.classList.toggle('oriented', heading);
+      if (heading) marker.style.setProperty('--bearing', location.heading + 'deg');
+      if (center || (driving && following)) {
+        centerOn(coord, driving ? 16 : 15);
+        framed = 'position';
+        if (driving) following = true;
+      }
     }
 
     function setStationsVisible(visible) {
-      if (visible) stationsLayer.addTo(map);
+      stationsVisible = Boolean(visible);
+      if (visible && !showingOptions) stationsLayer.addTo(map);
       else map.removeLayer(stationsLayer);
       return map.hasLayer(stationsLayer);
     }
 
-    map.on('dragstart zoomstart', () => { if (!fitting) framed = null; });
-    map.on('keydown', e => { if (e.originalEvent.key.startsWith('Arrow')) framed = null; });
+    function placeDriveCredits() {
+      if (!driving) return;
+      const rect = container.getBoundingClientRect();
+      const readings = document.getElementById('driveReadings')?.getBoundingClientRect();
+      const landscape = rect.width > rect.height && rect.width >= 550;
+      const top = landscape ? 16 : Math.max(24, (readings?.bottom || 0) - rect.top + 5);
+      container.style.setProperty('--drive-credit-top', top + 'px');
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      const readings = document.querySelector('.drive-top');
+      if (readings) new ResizeObserver(placeDriveCredits).observe(readings);
+    }
+    function releaseFrame() { if (!fitting) { framed = null; following = false; } }
+    map.on('dragstart zoomstart', releaseFrame);
+    map.on('keydown', e => { if (e.originalEvent.key.startsWith('Arrow')) releaseFrame(); });
     // Fit the new exposed area once after rotation. Keep manual pan/zoom intact.
     map.on('resize', ({oldSize, newSize}) => {
       if ((oldSize.x > oldSize.y) === (newSize.x > newSize.y)) return;
       requestAnimationFrame(() => {
         if (framed === 'route') fit();
+        else if (framed === 'alternatives') fitAlternatives();
         else if (framed === 'position' || framed === 'initial') {
           centerOn(framed === 'position' ? positionMarker.getLatLng() : initialCenter, map.getZoom());
         }
@@ -180,7 +338,7 @@ const DriveMap = (() => {
     framed = 'initial';
     loadTiles();
     return {
-      setRoute, setStations, setStationsVisible, setPosition, fit, getCenter,
+      setRoute, setFuturePaths, setDestination, setStations, setStationsVisible, setPosition, setDriving, previewAlternatives, fit, getCenter,
       zoom(delta) { map.setZoom(map.getZoom() + delta); },
       resize() { map.invalidateSize({pan: false}); },
       setKey(value) {

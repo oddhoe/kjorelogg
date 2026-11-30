@@ -64,10 +64,37 @@
   box-shadow: 0 0 0 7px rgb(55 163 255 / 24%), 0 1px 6px #072c48;
 }
 .drive-route-marker { border: 3px solid #fff; border-radius: 50%; background: #125247; box-shadow: 0 1px 5px #112d34; }
+.drive-route-marker.destination {
+  border-radius: 5px; background-color: #f8faf7;
+  background-image: conic-gradient(#244052 25%, transparent 0 50%, #244052 0 75%, transparent 0);
+  background-size: 7px 7px;
+}
+.drive-map .route-soc {
+  background: #142638; border: 1px solid #b4d3e4; color: #fff; font: 650 12px/1.35 system-ui,sans-serif;
+  padding: 2px 7px; border-radius: .5rem;
+}
+.drive-map .route-soc::before { border-top-color: #b4d3e4; }
+body.is-driving .drive-map :is(.leaflet-control-scale,.leaflet-control-zoom,.route-soc) { display:none; }
+body.is-driving .drive-map .leaflet-control-container .leaflet-top.leaflet-right {
+  top: var(--drive-credit-top, 40%); right: max(8px,env(safe-area-inset-right));
+}
 .drive-route-marker.goal { border-radius: 5px; background: #007657; }
 .drive-charger-marker {
   display: grid; place-items: center; color: #fff5ca; background: #75510d;
   border: 2px solid #ffdf82; border-radius: 50%; box-shadow: 0 2px 5px #0b222a99;
+}
+.drive-charger-marker.planned { color: #fff; background: #157643; border-color: #ddffe4; }
+.drive-charger-marker.optional { background: #425b61; border-color: #c6d4d6; color: #fff; }
+.drive-map .charge-duration {
+  border: 1px solid #97bdac; border-radius: .6rem; background: #f4fff7; color: #17382b;
+  padding: .15rem .4rem; box-shadow: 0 2px 6px #0a1b2555; font: 650 12px/1.4 system-ui,sans-serif;
+}
+.drive-map .charge-duration::before { border-right-color: #f4fff7; }
+.drive-location-marker.oriented { background: #fff; }
+.drive-location-marker.oriented i {
+  position: absolute; inset: -3px;
+  clip-path: polygon(50% 1%, 89% 90%, 50% 72%, 11% 90%);
+  background: #db4d39; transform: rotate(var(--bearing)); pointer-events: none;
 }
 .drive-charger-marker:focus-visible { outline: 3px solid white; }
 .drive-map .leaflet-popup-content-wrapper,
@@ -88,3 +115,11 @@
 @media (min-width: 720px), (orientation: landscape) {
   .drive-map-notice { left: calc(min(40vw, 410px) + 36px); }
 }
+
+.drive-map .route-option-caption {
+  border: 1px solid #bad9eb; border-radius: .5rem; background: #223341; color: #fff;
+  padding: 2px 6px; font: 650 12px/1.35 system-ui,sans-serif;
+}
+.route-choices { display: grid; gap: 3px; margin: .5rem 0; }
+.route-choices button { text-align:left; }
+.route-choices button[aria-pressed=true] { color: #142b25; background: #abe5ca; }

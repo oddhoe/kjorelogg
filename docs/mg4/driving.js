@@ -1,0 +1,193 @@
+// One location subscription and one guidance tracker for the active leg.
+const Driving = (() => {
+  let leg = null, tracker = null, fix = null, sample = null, progress = null;
+  let active = false, pendingStart = null, watchId = null, clock = null, positionError = '';
+  let rerouting = false, riskSince = null, lastReroute = null, lastGood = null;
+  let availabilityCheck = 0, checking = false, version = 0;
+  let previousFuture, previousStops, nativeStatus;
+  function native(payload) {
+    window.webkit?.messageHandlers?.mg4Drive?.postMessage(payload);
+  }
+  function freshSoc() {
+    const age = Date.now() - (sample?.timestamp ?? 0);
+    return sample && age >= 0 && age <= 45000 ? sample.soc : null;
+  }
+  function setSoc(soc, source = 'obd') {
+    if (!Number.isFinite(soc) || soc < 0 || soc > 100) {
+      if (source==='manual') { sample=null; if(active) tick(); }
+      return;
+    }
+    sample = source === 'obd' ? {soc, timestamp: Date.now()} : null;
+    native({type:'soc', soc, source, timestamp:Date.now()});
+    if (active) tick();
+  }
+  function staleSoc() {
+    if (sample) sample = {...sample, timestamp:0};
+    if (active) tick();
+  }
+  function syncNative() {
+    native({
+      type:'route', id:leg.id, name:leg.name, isChargeStop:Boolean(leg.station),
+      active:leg.route.legs.flatMap(l => l.points), future:leg.futurePaths || [],
+      stops:(leg.stops || []).map(p => ({...p.station.position, name:p.station.poi.name})),
+      metres:leg.route.summary.lengthInMeters, seconds:leg.route.summary.travelTimeInSeconds,
+      capacityKWh:leg.capacityKWh, useKWhPer100:leg.useKWhPer100, soc:leg.startSoc,
+      reserveSoc:leg.reserveSoc, instructions:tracker.instructions || [],
+      speeds:tracker.speedSections || [], availabilityId:leg.station?.dataSources?.chargingAvailability?.id || '',
+      availability:leg.availability || null
+    });
+  }
+  function setLeg(next) {
+    if (!next) {
+      version++; leg=null; tracker=null; lastGood=null; progress=null;
+      previousFuture=null; previousStops=null; nativeStatus=null;
+      riskSince=null; checking=false; availabilityCheck=0;
+      native({type:'clear'});
+      if (active) {
+        Cockpit.setDriving(false);
+        DriveView.show(false);
+        cancelLocation();
+      }
+      return;
+    }
+    const changed = !leg || next.id !== leg.id || next.route !== leg.route;
+    const sync = changed || previousFuture !== next.futurePaths || previousStops !== next.stops ||
+      nativeStatus !== next.availability?.checkedAt;
+    leg = next;
+    if (changed) {
+      version++; tracker = Guidance.create(leg.route);
+      lastGood=null; riskSince=null; progress=null; availabilityCheck=0; checking=false;
+    }
+    if (sync) {
+      syncNative(); previousFuture=next.futurePaths; previousStops=next.stops;
+      nativeStatus=next.availability?.checkedAt;
+    }
+    if (active) {
+      DriveView.show(true); Cockpit.setDriving(true);
+      beginLocation(); tick();
+    }
+  }
+  function rerouteSoc() {
+    if (sample) return freshSoc();
+    if (progress?.currentSoc != null && ['onroute','arrived'].includes(progress.status)) return progress.currentSoc;
+    // An estimate at a remote point is not a measurement of the battery here.
+    if (lastGood && fix && Date.now()-lastGood.timestamp < 120000 &&
+        Lade.distance(lastGood.point, {lat:fix.coords.latitude,lon:fix.coords.longitude}) < 2500) {
+      return lastGood.soc;
+    }
+    return null;
+  }
+  async function reroute(here, soc) {
+    if (!leg || rerouting || !Number.isFinite(soc) || soc<0 || soc>100 ||
+        !Number.isFinite(here?.lat) || !Number.isFinite(here?.lon)) return false;
+    rerouting=true; lastReroute=Date.now(); riskSince=null;
+    try { return await Journey.rerouteFrom(here,soc); }
+    finally { rerouting=false; }
+  }
+  function requestReroute() {
+    if (!validFix(fix) || rerouteSoc() === null) return;
+    return reroute({lat:fix.coords.latitude,lon:fix.coords.longitude},rerouteSoc());
+  }
+  function validFix(p) {
+    return Guidance.fixStatus(p,Date.now()) === 'onroute';
+  }
+  async function checkArrival() {
+    if (!leg?.station || checking || Date.now()-availabilityCheck < 30000) return;
+    const v=version, station=leg.station;
+    checking=true; availabilityCheck=Date.now();
+    try {
+      const status=await LegStatus.check(api,station);
+      if (v===version) Journey.arrivalStatus(station,status);
+    } finally { if(v===version) checking=false; }
+  }
+  function tick(fromFix = false) {
+    if (!active || !leg || !tracker) return;
+    const now=Date.now();
+    const p=tracker.update({fix,obd:sample,startSoc:leg.startSoc,capacityKWh:leg.capacityKWh,
+      useKWhPer100:leg.useKWhPer100,now});
+    progress=p;
+    const matched=p.status==='onroute' || p.status==='arrived';
+    if (matched && Number.isFinite(p.currentSoc) && validFix(fix)) {
+      lastGood={point:{lat:fix.coords.latitude,lon:fix.coords.longitude},soc:p.currentSoc,timestamp:fix.timestamp};
+    }
+    const turn=p.turn && {...p.turn,metres:p.turn.distanceM};
+    const shortfall=matched && freshSoc()!==null && Number.isFinite(p.arrivalSoc) && p.arrivalSoc < leg.reserveSoc-1;
+    const unavailable=matched && leg.availability && leg.availability.state!=='available' && p.remainingS<=300;
+    const needsRoute=unavailable || p.status==='offroute' || shortfall;
+    const canReroute=needsRoute && validFix(fix) && rerouteSoc()!==null;
+    DriveView.update({targetName:leg.name,isChargingStop:!!leg.station,remainingMetres:p.remainingM,
+      remainingSeconds:p.remainingS,etaMs:p.etaMs,currentSoc:p.currentSoc,socSource:p.source,
+      arrivalSoc:p.arrivalSoc,reserveSoc:leg.reserveSoc,speedKmh:p.speedKmh,speedLimitKmh:p.speedLimitKmh,
+      turn,status:positionError || p.status,canReroute,shortfallKWh:p.shortfallKWh,
+      canContinue:p.status==='arrived' && !!leg.station,liveDeparture:freshSoc()!==null,availabilityText:leg.availabilityText || ''});
+    if (matched && Number.isFinite(p.remainingS) && p.remainingS<=300) checkArrival();
+    if (!canReroute) riskSince=null;
+    // Require successive reliable fixes before changing the plan, and limit retries.
+    if (fromFix && canReroute) {
+      if (riskSince===null) riskSince=fix.timestamp;
+      else if (fix.timestamp-riskSince>=15000 && (lastReroute===null || now-lastReroute>=90000)) requestReroute();
+    }
+  }
+  function cancelLocation() {
+    if (watchId!==null) navigator.geolocation?.clearWatch(watchId);
+    watchId=null; clearInterval(clock); clock=null; fix=null; positionError='';
+  }
+  function beginLocation() {
+    if (clock!==null) return;
+    clock=setInterval(tick,2000);
+    if (!navigator.geolocation) {positionError='GPS er utilgjengelig.';return;}
+    watchId=navigator.geolocation.watchPosition(p=>{
+      if (!active || !leg) return;
+      fix=p; positionError='';
+      if (validFix(p)) Cockpit.setPosition({lat:p.coords.latitude,lon:p.coords.longitude,heading:p.coords.heading});
+      tick(true);
+    },error=>{
+      fix=null; riskSince=null;
+      positionError=error.code===1?'Gi stedstilgang for å følge ruten.':'Venter på GPS-posisjon.';
+      tick();
+    },{enableHighAccuracy:true,maximumAge:0,timeout:12000});
+  }
+  async function start() {
+    if (active && leg) return true;
+    if (pendingStart) return pendingStart;
+    const id=leg?.id;
+    if (!leg) return false;
+    pendingStart=(async()=>{
+      if (!await Journey.startDriving() || !leg || leg.id!==id) return false;
+      active=true; positionError=''; lastReroute=null;
+      stopSpeed(); stopWatch(); DriveView.show(true); Cockpit.setDriving(true);
+      beginLocation(); tick(); return true;
+    })();
+    try {return await pendingStart;} finally {pendingStart=null;}
+  }
+  function end() {
+    active=false;fix=null;progress=null;lastGood=null;riskSince=null;lastReroute=null;
+    cancelLocation();DriveView.show(false);Cockpit.setDriving(false);
+  }
+  function stop() {
+    end();Journey.pauseDriving?.();
+    if (leg) Cockpit.showTrip();
+  }
+  function finishCharge() {
+    if (!leg?.station || progress?.status!=='arrived') return;
+    const soc=freshSoc();
+    if(soc!==null)return Journey.continueCharging(soc);
+    stop();
+    const input=document.getElementById('chargeDeparture');
+    if(input){Cockpit.reveal(input);input.focus();}
+  }
+  function mount() {
+    DriveView.mount({onStop:stop,onRecenter:()=>Cockpit.recenter(),onReroute:requestReroute,onContinue:finishCharge});
+    document.addEventListener('visibilitychange',()=>{if(active && !document.hidden)tick();});
+    window.mg4CarPlayStart = start;
+    window.mg4CarPlayStop = id => { if(active && leg?.id===id) stop(); };
+    window.mg4CarPlayContinue = soc => Journey.continueCharging(soc);
+    window.mg4CarPlayReroute = here => reroute(here,here?.soc);
+  }
+  function setStations(corridor, showAll) {
+    if(!window.webkit?.messageHandlers?.mg4Drive)return;
+    const stations=showAll ? corridor.map(p=>({...p.position,name:p.poi?.name || 'CCS-lader'})) : [];
+    native({type:'stations',showAll,stations});
+  }
+  return {mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,setKey:key=>native({type:'key',key})};
+})();

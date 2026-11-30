@@ -1,7 +1,8 @@
 // The main map follows the active leg until the driver chooses another view.
 const Cockpit = (() => {
-  let map, overview = [], leg = [], displayed = null, routeStations = null;
-  let nearbyRequest = 0, showChargers = true, nearbyShown = false, noticeTimer;
+  let map, overview = [], leg = [], planned = [], future = [], routeStations = null;
+  let showAll = false, whole = true, driving = false, lastPosition = null, lastPositionAt = 0;
+  let nearbyRequest = 0, nearbyShown = false, noticeTimer;
   const get = id => document.getElementById(id);
 
   function expand(open = true) {
@@ -25,26 +26,39 @@ const Cockpit = (() => {
     target.textContent = message;
     noticeTimer = setTimeout(() => { target.textContent = ''; }, 6500);
   }
-  function draw(points, force = false) {
-    if (!force && points === displayed) return;
-    displayed = points;
-    map.setRoute(points, {fit: true});
+  function drawRoute() {
+    map.setRoute(leg.length ? leg : overview, {fit: !driving, whole});
   }
   function setOverview(points) {
     overview = points;
-    draw(overview);
+    if (!overview.length) {
+      leg = [];
+      whole = true;
+      setPlan([], []);
+    }
+    if (!leg.length) drawRoute();
   }
   function setLeg(points) {
     if (leg === points) return;
     leg = points;
-    draw(leg.length ? leg : overview);
+    drawRoute();
+  }
+  function setPlan(futurePaths, plannedStops, destination = null) {
+    const differentGeometry = futurePaths.length !== future.length ||
+      futurePaths.some((path, index) => path !== future[index]);
+    future = futurePaths;
+    planned = plannedStops;
+    if (differentGeometry) map.setFuturePaths(future);
+    map.setDestination(destination);
+    renderStations();
   }
   function showTrip() {
+    if (driving) return;
     expand(false);
     requestAnimationFrame(() => {
-      if (get('trip').hidden) return;
+      if (get('trip').hidden || driving) return;
       get('trip').scrollIntoView({block: 'start'});
-      map.fit();
+      map.fit(whole);
     });
   }
   function trip(active, title = '') {
@@ -52,25 +66,43 @@ const Cockpit = (() => {
     button.hidden = !active;
     if (active) button.textContent = title.split(' · ')[0];
   }
+  function renderStations() {
+    const route = routeStations !== null || planned.length > 0;
+    if (typeof Driving !== 'undefined') Driving.setStations?.(routeStations || [], route && showAll);
+    const toggle = get('mapChargers');
+    const label = route ? 'Vis alle ladestasjoner langs ruten' : 'Vis ladestasjoner i kartområdet';
+    toggle.title = label;
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-pressed', String(route ? showAll : nearbyShown));
+    const checkbox = get('allRouteChargers');
+    if (checkbox) checkbox.checked = showAll;
+    if (route) {
+      map.setStations(showAll ? routeStations : [], planned);
+      map.setStationsVisible(true);
+    } else if (!nearbyShown) map.setStations([]);
+  }
+  function chooseStations(all) {
+    showAll = all;
+    renderStations();
+    if (routeStations !== null) notice(showAll ? 'Viser alle hentede CCS-stasjoner langs ruten.' : 'Viser planlagte ladestopp.');
+  }
   function setStations(stations) {
     nearbyRequest++;
     routeStations = stations;
     nearbyShown = false;
-    map.setStations(stations || []);
-    if (stations !== null) map.setStationsVisible(showChargers);
-    get('mapChargers').setAttribute('aria-pressed', String(stations !== null && showChargers));
-  }
-  function showRoute(points) {
-    document.activeElement?.blur();
-    expand(false);
-    requestAnimationFrame(() => draw(points, true));
+    renderStations();
   }
   function mapButton(label, forLeg) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'light map-action';
     b.textContent = label;
-    b.onclick = () => showRoute(forLeg ? leg : overview);
+    b.onclick = () => {
+      document.activeElement?.blur();
+      whole = !forLeg;
+      expand(false);
+      requestAnimationFrame(() => map.fit(whole));
+    };
     return b;
   }
   function updateSoc() {
@@ -100,7 +132,7 @@ const Cockpit = (() => {
     get('savedPlans').addEventListener('click', () => expand());
     get('homePlace').addEventListener('click', () => expand());
     get('activeLeg').onclick = () => {
-      if (leg.length) draw(leg);
+      whole = false;
       showTrip();
     };
     get('mapMenu').onclick = () => { expand(); sheet.scrollTop = 0; };
@@ -126,10 +158,7 @@ const Cockpit = (() => {
     get('mapChargers').onclick = async () => {
       const b = get('mapChargers');
       if (routeStations !== null) {
-        showChargers = !showChargers;
-        map.setStationsVisible(showChargers);
-        b.setAttribute('aria-pressed', String(showChargers));
-        notice(showChargers ? routeStations.length + ' ladestasjoner langs ruten.' : 'Ladestasjoner skjult.');
+        chooseStations(!showAll);
         return;
       }
       if (nearbyShown) {
@@ -159,6 +188,7 @@ const Cockpit = (() => {
       } catch (error) { if (version === nearbyRequest) notice(error.message); }
       finally { b.disabled = false; }
     };
+    get('allRouteChargers')?.addEventListener('change', e => chooseStations(e.target.checked));
     get('soc').addEventListener('input', updateSoc);
     const slider = get('socSlider');
     slider.addEventListener('input', () => {
@@ -169,8 +199,23 @@ const Cockpit = (() => {
     slider.addEventListener('change', () => get('soc').dispatchEvent(new Event('input', {bubbles: true})));
     updateSoc();
   }
-  function setPosition(point, center = false) { map.setPosition(point, {center}); }
+  function setPosition(point, center = false) {
+    lastPosition = point;
+    lastPositionAt = Number.isFinite(point.timestamp) ? point.timestamp : Date.now();
+    map.setPosition(point, {center});
+  }
+  function recenter() {
+    if (!lastPosition || Date.now() - lastPositionAt > 20000) return false;
+    map.setPosition(lastPosition, {center:true});
+    return true;
+  }
+  function previewAlternatives(routes,index) { map?.previewAlternatives(routes,index); }
+  function setDriving(on) {
+    driving = Boolean(on);
+    if(driving && typeof RouteOptions!=='undefined')RouteOptions.reset();
+    map.setDriving(driving);
+  }
   function setKey(key) { map.setKey(key); }
   return {mount, reveal, expand, notice, setKey, setPosition, setOverview, setLeg, trip, showTrip,
-    setStations, mapButton, updateSoc};
+    setStations, setPlan, setDriving, recenter, previewAlternatives, mapButton, updateSoc};
 })();

@@ -4,9 +4,52 @@ const Trip = (() => {
   const fallbackAccessM = 5000;
   const tolerance = 1e-8;
 
-  function plan({distanceM, capacityKWh, useKWhPer100, soc, departureSoc = 80}, stations) {
+  function ferrySeconds(road) {
+    if (!Array.isArray(road.sections)) return null;
+    const anchors = (road.progress || []).filter(p => Number.isInteger(p.pointIndex) && p.pointIndex >= 0
+      && Number.isFinite(p.travelTimeInSeconds) && p.travelTimeInSeconds >= 0).sort((a,b)=>a.pointIndex-b.pointIndex);
+    const points = (road.legs || []).flatMap(l => l.points || []);
+    const distance = typeof Lade === 'undefined' ? require('./core.js').distance : Lade.distance;
+    function timeAt(index) {
+      const next = anchors.findIndex(p => p.pointIndex >= index);
+      if (next < 0) return null;
+      const after = anchors[next];
+      if (after.pointIndex === index) return after.travelTimeInSeconds;
+      if (next === 0 || after.pointIndex >= points.length) return null;
+      const before = anchors[next-1], duration = after.travelTimeInSeconds - before.travelTimeInSeconds;
+      // Interpolate only close to a measured time. A single end-to-end ETA is
+      // insufficient to divide time between ferry travel, roads and waiting.
+      if (duration < 0 || duration > 120) return null;
+      let totalM = 0, toIndexM = 0;
+      for (let i = before.pointIndex + 1; i <= after.pointIndex; i++) {
+        const a = points[i-1], b = points[i];
+        totalM += distance({lat:a.latitude,lon:a.longitude},{lat:b.latitude,lon:b.longitude});
+        if (i === index) toIndexM = totalM;
+      }
+      return totalM > 0 ? before.travelTimeInSeconds + duration * toIndexM / totalM : null;
+    }
+    let total = 0;
+    for (const section of road.sections.filter(s => s.sectionType === 'FERRY')) {
+      const start = timeAt(section.startPointIndex), end = timeAt(section.endPointIndex);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+      total += end - start;
+    }
+    return total;
+  }
+
+  function chargingPower(station, averagePower) {
+    const connectors = station?.chargingPark?.connectors || [];
+    const powers = connectors.filter(c => c.connectorType === 'IEC62196Type2CCS')
+      .map(c => c.ratedPowerKW).filter(p => Number.isFinite(p) && p > 0);
+    return powers.length ? Math.min(averagePower, Math.max(...powers)) : averagePower;
+  }
+
+  function plan({distanceM, capacityKWh, useKWhPer100, soc, departureSoc = 80,
+      arrivalTarget = reserveSoc, chargePower = 75, stopPreference = 'optimal'}, stations, allowEdge = () => true) {
     const result = {status: 'invalid', legs: [], reserveSoc, unknownOffsets: 0};
-    if (![distanceM, capacityKWh, useKWhPer100, soc, departureSoc].every(Number.isFinite)
+    if (![distanceM, capacityKWh, useKWhPer100, soc, departureSoc, arrivalTarget, chargePower].every(Number.isFinite)
+        || arrivalTarget < 0 || arrivalTarget > 100 || chargePower <= 0 || chargePower > 350
+        || !['optimal','fewer','fewest'].includes(stopPreference)
         || distanceM < 0 || capacityKWh <= 0 || useKWhPer100 <= 0
         || soc < 0 || soc > 100 || departureSoc <= reserveSoc || departureSoc > 100) return result;
 
@@ -28,25 +71,37 @@ const Trip = (() => {
     }
     stops.sort((a, b) => a.offsetM - b.offsetM);
 
-    // Every possible charging stop leaves at the same configured SOC. Keep
-    // the path to each stop with fewest charges, then shortest driving distance.
-    const reached = [{place: start, soc, stops: 0, travelledM: 0, previous: null}];
+    // A common departure target makes the best path to a stop sufficient for the next step.
+    // Minimise estimated charging and detour time. An explicit stop preference adds a
+    // planning penalty, or makes stop count the primary objective. Penalties aren't ETA.
+    const stopPenalty = stopPreference === 'fewer' ? 15 : 4;
+    const reached = [{place: start, soc, stops: 0, minutes: 0, travelledM: 0, previous: null}];
+    function better(candidate, best) {
+      if (!best) return true;
+      if (stopPreference === 'fewest' && candidate.stops !== best.stops) return candidate.stops < best.stops;
+      if (Math.abs(candidate.minutes - best.minutes) > tolerance) return candidate.minutes < best.minutes;
+      if (candidate.stops !== best.stops) return candidate.stops < best.stops;
+      return candidate.travelledM < best.travelledM;
+    }
     for (const place of [...stops, goal]) {
       let best = null;
       for (const prior of reached) {
+        if (!allowEdge(prior.place.station, place.station)) continue;
         const distance = place.offsetM - prior.place.offsetM + prior.place.accessM + place.accessM;
         const energyKWh = distance * kWhPerMetre;
         const arrivalSoc = prior.soc - energyKWh / capacityKWh * 100;
-        if (arrivalSoc + tolerance < reserveSoc) continue;
+        if (arrivalSoc + tolerance < (place.station ? reserveSoc : arrivalTarget)) continue;
         if (place.station && arrivalSoc >= departureSoc - tolerance) continue;
-        const stopCount = prior.stops + (place.station ? 1 : 0);
-        const travelledM = prior.travelledM + distance;
-        if (best && (best.stops < stopCount || (best.stops === stopCount && best.travelledM <= travelledM))) continue;
+        const chargeKWh = place.station ? (departureSoc - arrivalSoc) / 100 * capacityKWh : 0;
+        const chargeMinutes = chargeKWh / chargingPower(place.station, chargePower) * 60;
+        const detourMinutes = Number.isFinite(place.station?.detourTime) ? Math.max(0, place.station.detourTime) / 60
+          : place.accessM / 1000; // comparison estimate at 60 km/h
         const leg = {station: place.station, offsetM: place.offsetM, distanceM: distance,
-          energyKWh, departureSoc: prior.soc, arrivalSoc,
-          chargeKWh: place.station ? (departureSoc - arrivalSoc) / 100 * capacityKWh : 0};
-        best = {place, soc: place.station ? departureSoc : arrivalSoc,
-          stops: stopCount, travelledM, previous: prior, leg};
+          energyKWh, departureSoc: prior.soc, arrivalSoc, chargeKWh, chargeMinutes};
+        const candidate = {place, soc: place.station ? departureSoc : arrivalSoc,
+          stops: prior.stops + (place.station ? 1 : 0), travelledM: prior.travelledM + distance,
+          minutes: prior.minutes + chargeMinutes + detourMinutes + (place.station ? stopPenalty : 0), previous: prior, leg};
+        if (better(candidate, best)) best = candidate;
       }
       if (best) reached.push(best);
     }
@@ -65,11 +120,14 @@ const Trip = (() => {
     const furthest = reached.reduce((a,b) => rangeEnd(b) > rangeEnd(a) ? b : a);
     const reachableToM = Math.min(distanceM, Math.max(0, rangeEnd(furthest)));
     const next = [...stops,goal].filter(p => p === goal || p.offsetM > furthest.place.offsetM);
-    const requiredToM = Math.min(...next.map(p => p.offsetM + p.accessM));
-    return {...result, status:'gap', legs:trace(furthest), reachableToM,
-      missingKWh: Math.max(0,(requiredToM - rangeEnd(furthest)) * kWhPerMetre)};
+    const missingKWh = Math.min(...next.map(p => {
+      const metres = p.offsetM - furthest.place.offsetM + furthest.place.accessM + p.accessM;
+      const requiredSoc = p.station ? reserveSoc : arrivalTarget;
+      return metres * kWhPerMetre + (requiredSoc - furthest.soc) / 100 * capacityKWh;
+    }));
+    return {...result, status:'gap', legs:trace(furthest), reachableToM, missingKWh: Math.max(0,missingKWh)};
   }
 
-  return {plan, fallbackAccessM};
+  return {plan, fallbackAccessM, chargingPower, ferrySeconds};
 })();
 if (typeof module !== 'undefined') module.exports = Trip;

@@ -7,20 +7,24 @@
   <meta name="color-scheme" content="dark">
   <title>MG4 Ladeplan</title>
   <link rel="stylesheet" href="vendor/leaflet.css?v=a78371028241">
-  <link rel="stylesheet" href="style.css?v=32c1e62add0b">
-  <link rel="stylesheet" href="map.css?v=d3c6cf0fd55e">
+  <link rel="stylesheet" href="style.css?v=671fb23f28bd">
+  <link rel="stylesheet" href="map.css?v=1719108f7d36">
   <script defer src="vendor/leaflet.js?v=db49d009c841"></script>
-  <script defer src="drive-map.js?v=232595878391"></script>
+  <script defer src="drive-map.js?v=3683b15f45f0"></script>
   <script defer src="core.js?v=da4a27d4aa9c"></script>
   <script defer src="corridor.js?v=3f62ffd6335d"></script>
   <script defer src="hotels.js?v=b9f09ca18adc"></script>
-  <script defer src="trip.js?v=6bad4747269e"></script>
+  <script defer src="trip.js?v=91fb78d83228"></script>
   <script defer src="nav.js?v=9b0de4294f9e"></script>
   <script defer src="leg-status.js?v=d846d735c91c"></script>
-  <script defer src="journey.js?v=8fb86be4888c"></script>
+  <script defer src="journey.js?v=2a7ddf458f03"></script>
   <script defer src="places.js?v=c4823f47be49"></script>
-  <script defer src="cockpit.js?v=7bc611bac49a"></script>
-  <script defer src="app.js?v=3cefaaa3ca43"></script>
+  <script defer src="cockpit.js?v=0dad4892da84"></script>
+  <script defer src="guidance.js?v=13c0b230bc59"></script>
+  <script defer src="drive-view.js?v=6c121bbb82b9"></script>
+  <script defer src="driving.js?v=9f4f08880c8a"></script>
+  <script defer src="route-options.js?v=1b85a4ed0ef6"></script>
+  <script defer src="app.js?v=8ecaf7c4be77"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -38,6 +42,16 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5.1-7 11-7 11s-7-5.9-7-11a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6.5 9 5.5 5.5L17.5 9"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-start" viewBox="0 0 24 24"><path d="m5 20 6.8-17 7 17-7-4-6.8 4Z"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13-1a6 6 0 0 1 0 8m3-11a9 9 0 0 1 0 14"/></symbol>
+    <symbol id="i-silent" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13 0 5 6m0-6-5 6"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 .5c5-4 8 4 14 0v9c-6 4-9-4-14 0"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 5-7 7 7 7m-7-7h15"/></symbol>
+    <symbol id="turn-forward" viewBox="0 0 48 48"><path d="M24 39V9M13 20 24 9l11 11"/></symbol>
+    <symbol id="turn-right" viewBox="0 0 48 48"><path d="M10 39V26a9 9 0 0 1 9-9h19M28 7l10 10-10 10"/></symbol>
+    <symbol id="turn-keep" viewBox="0 0 48 48"><path d="M12 39V29l18-18M16 11h14v14"/></symbol>
+    <symbol id="turn-back" viewBox="0 0 48 48"><path d="M11 39V21a11 11 0 0 1 22 0v11m-9-9 9 9 9-9"/></symbol>
+    <symbol id="turn-round" viewBox="0 0 48 48"><path d="M22 40v-8a11 11 0 1 1 11-14l6-4m-1-7 2 7-8 2"/></symbol>
   </svg>
 
   <div id="driveMap" role="region" aria-label="Kjørekart"></div>
@@ -52,6 +66,54 @@
   </header>
 
   <div id="mapNotice" role="status" aria-live="polite"></div>
+
+  <section id="driveHud" hidden tabindex="-1" aria-label="Kjørevisning">
+    <div class="drive-top">
+      <div id="driveInstruction">
+        <svg class="turn-glyph" aria-hidden="true"><use id="turnSymbol" href="#i-route"/></svg>
+        <div class="turn-copy">
+          <strong id="turnDistance"></strong>
+          <span id="turnStreet"></span>
+          <span id="turnMessage"></span>
+        </div>
+      </div>
+      <div id="driveReadings">
+        <div class="battery-reading">
+          <svg class="icon" aria-hidden="true"><use href="#i-battery"/></svg>
+          <div><span id="currentSoc" aria-label="Batterinivå"></span><small id="socSource"></small></div>
+        </div>
+        <div class="speed-reading" id="driveSpeedBox" hidden>
+          <span id="speedLimit" aria-label="Fartsgrense" hidden></span>
+          <div id="driveGpsSpeed" hidden><strong id="driveSpeed"></strong><small>km/t GPS</small></div>
+        </div>
+      </div>
+    </div>
+    <div id="driveBottom">
+      <div id="driveActions">
+        <button id="driveVoice" class="round-action" type="button" aria-label="Slå på talevarsling" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-silent"/></svg></button>
+        <button id="driveRecenter" class="round-action" type="button" aria-label="Sentrer kartet på bilen"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button>
+      </div>
+      <section id="driveArrival" aria-label="Neste stopp">
+        <div class="arrival-head">
+          <div class="arrival-identity">
+            <span id="targetKind"></span>
+            <strong id="nextTarget"></strong>
+          </div>
+          <button type="button" id="driveExit" aria-label="Tilbake til etappeplanen"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Plan</span></button>
+        </div>
+        <div class="arrival-metrics">
+          <div><strong id="timeRemaining"></strong><small id="distanceRemaining"></small></div>
+          <div><strong id="arrivalClock"></strong><small>Ankomst</small></div>
+          <div class="forecast-cell"><strong id="arrivalForecast"></strong><small id="forecastLabel">Anslått batteri</small></div>
+        </div>
+        <div class="drive-footnote" id="driveAvailability" hidden></div>
+        <div id="driveRisk" role="status" hidden></div>
+        <div id="driveStatus" role="status" hidden></div>
+        <button id="driveReroute" class="light" type="button" hidden>Beregn fra min posisjon</button>
+        <button id="driveContinue" type="button" hidden>Fortsett etter lading</button>
+      </section>
+    </div>
+  </section>
 
   <main id="plannerSheet" aria-label="Ruteplanlegger">
     <button id="sheetHandle" type="button" aria-label="Utvid ruteplanleggeren" aria-expanded="false" aria-controls="panelContent"><span></span></button>
@@ -70,6 +132,7 @@
           <button type="button" id="activeLeg" hidden>Aktiv etappe</button>
           <button type="button" id="savedPlans" aria-controls="placesPanel"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>Lagrede planer</button>
           <button type="button" id="homePlace" aria-controls="placesPanel"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Hjem</button>
+          <a class="to-overview" href="#tripOverview">Ruteoversikt</a>
           <a class="to-stops" href="#stops">Ladestopp</a>
           <a class="to-hotels" href="#hotels">Hoteller</a>
         </div>
@@ -125,7 +188,25 @@
                 <label>Forbruk (kWh/100 km)<input id="use" type="number" min="1" max="60" step=".1" value="20" required></label>
               </div>
               <label>Planlagt ladenivå ved avreise fra ladestopp (%)<input id="departureSoc" type="number" min="11" max="100" value="80" required></label>
-              <small>Etappeplanen bruker 10 % batterireserve ved ankomst.</small>
+              <label>Gjennomsnittlig ladeeffekt (kW)<input id="chargePower" type="number" min="1" max="350" step="1" value="75" required></label>
+              <small>Ladetidene beregnes fra denne effekten.</small>
+              <label>Din gjennomsnittspris for hurtiglading (NOK/kWh, valgfri)<input id="chargePrice" type="number" min="0" step="any" inputmode="decimal" placeholder="Kr/kWh"></label>
+            </fieldset>
+            <fieldset class="config-group route-prefs">
+              <legend>Planalternativer</legend>
+              <label for="stopPreference">Ladestopp</label>
+              <select id="stopPreference"><option value="optimal">Optimal</option><option value="fewer">Færre stopp</option><option value="fewest">Færrest stopp</option></select>
+              <div class="reserve-label"><label for="arrivalSoc">Minste batterinivå ved reisemålet</label><output id="arrivalSetting" for="arrivalSoc">10 %</output></div>
+              <input type="range" id="arrivalSoc" min="0" max="100" step="1" value="10">
+              <small>Ved ladestopp brukes en reserve på 10 %.</small>
+              <fieldset class="avoid-options">
+                <legend>Unngå på veien</legend>
+                <label><input type="checkbox" id="avoidTolls">Bomveier</label>
+                <label><input type="checkbox" id="avoidMotorways">Motorveier</label>
+                <label><input type="checkbox" id="avoidFerries">Ferger</label>
+                <label><input type="checkbox" id="avoidBorders">Landegrenser</label>
+              </fieldset>
+              <label class="check"><input type="checkbox" id="allRouteChargers"> Vis alle ladestasjoner langs ruten</label>
             </fieldset>
             <fieldset class="config-group">
               <legend>Ladeavtaler</legend>
@@ -140,8 +221,14 @@
       </form>
       <p role="status" id="message"></p>
       <section id="trip" class="result-block" hidden aria-label="Aktiv etappe"></section>
+      <section id="tripOverview" class="result-block" hidden aria-label="Ruteoversikt">
+        <div class="overview-heading"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><h2 id="overviewName">Ruteoversikt</h2></div>
+        <strong id="overviewTime"></strong>
+        <dl id="overviewMetrics"></dl>
+      </section>
       <section id="result" class="result-block" hidden>
         <h2>Hele ruten</h2><strong id="summary"></strong>
+        <div id="routeOptions"></div>
         <div id="map"></div><div id="nav"></div>
         <button type="button" class="light" id="speedToggle">Vis GPS-fart på telefonen</button> <output id="speed"></output><div id="energy"></div>
         <h2>Ladestopp</h2><div id="stops"></div>
