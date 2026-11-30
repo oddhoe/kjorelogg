@@ -236,7 +236,7 @@ function stationArticle(p){
   const hold=Lade.payment(p,el('ionityCard').checked);
   const payment=hold===null?'Ukjent reservasjon':hold===0?'IONITYs eget RFID-kort · 0 kr':'Mer Connect · 300 kr';
   const distance=Number.isFinite(p.detourOffset)?'Ca. '+Math.round(p.detourOffset/1000)+' km fra start til avkjøring · ':'';
-  const a=article(p.poi.name,distance+payment,p.position);
+  const a=article(Lade.stationName(p),distance+payment,p.position);
   const b=node('button','Følg ledighet til dette stoppet');
   b.className='light';b.onclick=()=>watch(p);
   a.append(document.createElement('br'),b);return a;
@@ -333,8 +333,10 @@ async function planRoute(selection=null){
     el('message').textContent='Søker etter ladere og hoteller …';
     const step=Math.max(1,Math.ceil(pts.length/1000)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
     const along=params=>Corridor.search(api,{maxDetourTime:600,limit:20,spreadingMode:'plan',...params},{route:{points}}).then(d=>d.results);
+    const networks=[...el('operators').querySelectorAll('input:checked')].map(box=>box.value);
+    const strict=el('strict').checked, ionity=el('ionityCard').checked;
     const jobs=await Promise.allSettled([
-      Corridor.stations(api,pts),
+      Corridor.stations(api,pts,p=>Lade.eligible(p,networks,strict,ionity)),
       along({categorySet:7314}),
       along({categorySet:7309,connectorSet:[...Lade.ac,Lade.ccs].join(','),minPowerKW:11,maxPowerKW:22}),
       HotelSearch.destination(api,b)
@@ -345,7 +347,10 @@ async function planRoute(selection=null){
     const errors=[];
     if(stops.status==='fulfilled'){
       current.stations=stops.value.stations;
-      if(stops.value.failedSections) errors.push('Ladestasjoner mangler for '+stops.value.failedSections+' av '+stops.value.totalSections+' rutedeler.');
+      if(stops.value.failedSections){
+        current.stationWarning='Ufullstendige ladedata for '+stops.value.failedSections+' av '+stops.value.totalSections+' rutedeler.';
+        errors.push(current.stationWarning);
+      }
     }else{
       current.stationError=stops.reason.message;
       errors.push('Ladestasjoner: '+current.stationError);
@@ -359,7 +364,7 @@ async function planRoute(selection=null){
       hotelErrors.push(...area.value.errors);
     }else hotelErrors.push('Hoteller ved reisemålet: '+area.reason.message);
     current.hotelErrors=hotelErrors;
-    const journey=Journey.begin(r,a,b,current.stations,selection?.reference || null);
+    const journey=Journey.begin(r,a,b,current.stations,selection?.reference || null,current.stationError || current.stationWarning || '');
     Cockpit.showTrip();
     errors.push(...hotelErrors);
     render();el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';

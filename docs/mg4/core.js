@@ -1,9 +1,23 @@
 const Lade = (() => {
   const ccs = 'IEC62196Type2CCS', ac = ['IEC62196Type2Outlet','IEC62196Type2CableAttached'];
-  const operators = ['Circle K','Eviny','IONITY','Mer'];
+  const networkNames = {
+    'Circle K': /\bcircle[ -]?k\b/i,
+    'Eviny': /\b(?:eviny|bilkraft|bkk)\b/i,
+    'IONITY': /\bionity\b/i,
+    'Mer': /\b(?:mer|grønn kontakt|grön kontakt|bee charging solutions)\b/i
+  };
+  const operators = Object.keys(networkNames);
   function network(p) {
-    const names = [...(p.poi?.brands || []).map(b=>b.name), p.poi?.name].join(' ');
-    return operators.find((_, i)=>[/\bcircle[ -]?k\b/i,/\b(eviny|bilkraft)\b/i,/\bionity\b/i,/\bmer\b/i][i].test(names));
+    // The POI name can include the host petrol station as well as the charger.
+    const brands=(p.poi?.brands || []).map(b=>b.name?.trim()).filter(Boolean);
+    const names=brands.length ? brands.join(' ') : (p.poi?.name || '').split(/\s+(?:ved|hos|på|at)\s+/i,1)[0];
+    const matches=operators.filter(operator=>networkNames[operator].test(names));
+    return matches.length===1 ? matches[0] : undefined;
+  }
+  function stationName(station){
+    const name=station.poi.name;
+    const place=station.address?.localName || station.address?.municipalitySubdivision || station.address?.municipality;
+    return place && !name.toLocaleLowerCase().includes(place.toLocaleLowerCase())?name+' · '+place:name;
   }
   function payment(p, ionityCard=false) {
     if(network(p)==='IONITY' && ionityCard) return 0;
@@ -59,6 +73,6 @@ const Lade = (() => {
     }
     return results;
   }
-  return {photonPlaces,speed,tomtom,mercator,directions,due,ccs,ac,operators,network,payment,eligible,hotelSockets,available,distance,parseSoc};
+  return {photonPlaces,speed,tomtom,mercator,directions,due,ccs,ac,operators,network,stationName,payment,eligible,hotelSockets,available,distance,parseSoc};
 })();
 if(typeof module !== 'undefined') module.exports=Lade;

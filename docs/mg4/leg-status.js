@@ -26,7 +26,14 @@ const LegStatus = (() => {
       const count = core.available(data, core.ccs);
       if (count === null) return unknown('Ledighet for CCS er ukjent.');
       return {state: count > 0 ? 'available' : 'none', count, checkedAt: Date.now(), reason: ''};
-    } catch {
+    } catch (error) {
+      // An authorization or quota failure applies to the request, independent of the station.
+      const code=error?.status ?? Number(error?.message?.match(/\b(401|403|429)\b/)?.[1]);
+      if(code===401 || code===403 || code===429){
+        const reason=code===429?'TomTom ber om færre oppslag (429). Vent litt og prøv igjen.':
+          'TomTom avviste oppslaget ('+code+'). Sjekk nøkkelens tilgang til ladestatus og brukskvote.';
+        return {...unknown(reason),serviceError:true};
+      }
       return unknown('Kunne ikke hente ledighet fra TomTom.');
     }
   }
