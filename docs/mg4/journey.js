@@ -212,10 +212,14 @@ const Journey = (() => {
     el('trip').hidden=false;Cockpit.trip(true,title);
     el('trip').replaceChildren(node('h2',title));return el('trip');
   }
-  function retry(message){
+  function retry(message,{reuseRoads=false,completeSegments=[],retryAt=0}={}){
     const title=isOutbound()?'Tur/retur via '+state.destination.label:(state.phase==='back'?'Retur':'Etappe '+state.number)+' · '+state.destination.label;
     const box=panel(title);
-    box.append(node('p',message),button('Søk etter etappe på nytt',()=>prepare(true)),button('Avslutt tur',reset));
+    const waitText=Date.now()<retryAt?'Nytt forsøk tidligst kl. '+new Date(retryAt).toLocaleTimeString('nb-NO')+'.':'';
+    box.append(node('p',[message,waitText].filter(Boolean).join(' ')),button('Søk etter etappe på nytt',()=>{
+      if(Date.now()<retryAt){Cockpit.notice(waitText);return;}
+      return prepare(!reuseRoads,false,completeSegments);
+    }),button('Avslutt tur',reset));
     Cockpit.showTrip();
   }
   function publishStatus(){
@@ -438,15 +442,17 @@ const Journey = (() => {
     publishStatus();paint();DriveView.summary(summary);Cockpit.showTrip();
     if(externalNavigator && first.station)watch(first.station,false);
   }
-  async function prepare(updateRoute=false,restore=false){
+  async function prepare(updateRoute=false,restore=false,completeSegments=[]){
     if(!state)return false;
     const v=++revision;preparing=true;lastPlanAt=Date.now();clearTimeout(obdTimer);clearRoute();
     if(atDeparture())state.soc=freshObdSoc() ?? state.soc;
-    panel('Etappe '+state.number).append(node('p','Beregner ladestopp og kjøreruter …'),button('Avbryt etappeplan',reset));
+    const progressText=node('p','Beregner ladestopp og kjøreruter …');
+    panel('Etappe '+state.number).append(progressText,button('Avbryt etappeplan',reset));
+    let checkingLegs=false;
     try{
       const targets=remainingTargets(), matches=networkFilter(state);
       if(!roads || updateRoute || state.needsRoute){
-        const built=await RoadPlan.build(state,targets,{isCurrent:()=>v===revision});
+        const built=await RoadPlan.build(state,targets,{existing:completeSegments,isCurrent:()=>v===revision});
         if(v!==revision)return false;
         roads=built;
       }
@@ -490,7 +496,13 @@ const Journey = (() => {
           else if(blocked.size)reason='De beregnede kjøreavstandene mellom ladestoppene gir for lite batteri med valgte lademål.';
           else reason='Med valgte ladeavtaler og batterimål rekker den beregnede kjeden av etapper ca. '+
             Math.round(chosen.reachableToM/1000)+' av '+km+' km før den mangler et nåbart ladestopp.';
-          retry([reason,searchWarning].filter(Boolean).join(' '));
+          const limited=roads.find(segment=>segment.limitStatus===429);
+          if(limited){
+            const lookup=limited.limitService==='routing'?'sammenligningen av veivalg':'ladesøket';
+            retry('TomTom har begrenset '+lookup+' (429). Det mangler data for å bekrefte en ladeplan.',{
+              completeSegments:roads.filter(segment=>!segment.failedSections && !segment.stationError && !segment.limitStatus),
+              retryAt:limited.retryAt});
+          }else retry([reason,searchWarning].filter(Boolean).join(' '));
           return false;
         }
         const physical=Itinerary.expand(roads,selected);
@@ -507,11 +519,13 @@ const Journey = (() => {
           }
         }else live=null;
         const routes=[];
+        checkingLegs=true;
         for(const part of physical){
           const {from,to,segment}=part;
           const cacheKey=JSON.stringify([segment.key,from.lat,from.lon,to.lat,to.lon,from.detourOffset,to.detourOffset]);
           let road=part.road || routeCache.get(cacheKey);
           if(!road){
+            progressText.textContent='Beregner kjørevei for etappe '+(routes.length+1)+' av '+physical.length+' …';
             road=await route(from,to,true,segment.reference || null);
             if(v!==revision)return false;
             routeCache.set(cacheKey,road);
@@ -531,7 +545,14 @@ const Journey = (() => {
         if(searchWarning)Cockpit.notice(searchWarning);
         return true;
       }
-    }catch(error){if(v===revision)retry('Kunne ikke beregne etappen. '+error.message);}
+    }catch(error){
+      if(v===revision){
+        if(checkingLegs && error.status===429){
+          retry('TomTom begrenser ruteoppslagene (429). Hovedruten og ladestasjonene er beholdt.',
+            {reuseRoads:true,retryAt:error.retryAt});
+        }else retry('Kunne ikke beregne etappen. '+error.message);
+      }
+    }
     finally{if(v===revision)preparing=false;}
     return false;
   }

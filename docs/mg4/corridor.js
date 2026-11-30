@@ -40,7 +40,8 @@ const Corridor = (() => {
   }
 
   const corridorWidth = 6000;
-  const limitError = error => /\b(401|403|429)\b/.test(error.message);
+  const limitStatus = error => Number(error?.status ?? error?.message?.match(/\b(401|403|429)\b/)?.[1]);
+  const limitError = error => [401,403,429].includes(limitStatus(error));
   const validStation = p => p?.poi?.name && Number.isFinite(p.position?.lat) && Number.isFinite(p.position?.lon);
 
   function interpolate(a, b, fraction) {
@@ -86,7 +87,7 @@ const Corridor = (() => {
     const parts = sections(routePoints, core.distance);
     const byId = new Map();
     const accepts=preferred || (station=>Boolean(core.network(station)));
-    let failedSections = 0, firstError;
+    let failedSections = 0, firstError, limit;
     const filters={categorySet:7309,connectorSet:core.ccs};
     const params={...filters,detourOffset:true,spreadingMode:'plan',maxDetourTime:600,limit:20};
 
@@ -148,11 +149,12 @@ const Corridor = (() => {
       if(sectionError){
         firstError ||= sectionError;
         failedSections++;
-        if(limitError(sectionError)){failedSections+=parts.length-i-1;break;}
+        if(limitError(sectionError)){limit=sectionError;failedSections+=parts.length-i-1;break;}
       }
     }
-    if(failedSections===parts.length && !byId.size)throw firstError;
-    return {stations:[...byId.values()],failedSections,totalSections:parts.length};
+    if(failedSections===parts.length && !byId.size)throw limit || firstError;
+    return {stations:[...byId.values()],failedSections,totalSections:parts.length,
+      ...(limit && {limitStatus:limitStatus(limit),retryAt:limit.retryAt,stationError:limit.message})};
   }
   return {stations,search};
 })();

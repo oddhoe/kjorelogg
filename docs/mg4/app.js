@@ -6,16 +6,7 @@ for(const name of Lade.operators){
   const label=node('label',' '+name); label.prepend(box); el('operators').append(label);
 }
 let current, selected, timer, generation=0, busy=false;
-const api=async(path,params={},body)=>{
-  const url=new URL('https://api.tomtom.com/'+path);
-  for(const [name,value] of Object.entries(params)){
-    for(const item of (Array.isArray(value)?value:[value])) url.searchParams.append(name,String(item));
-  }
-  url.searchParams.set('key',el('key').value.trim());
-  const res=await fetch(url,{method:body?'POST':'GET',body:body && JSON.stringify(body),headers:body?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(20000),cache:'no-store'});
-  if(!res.ok) throw Error('TomTom svarte '+res.status+(res.status===403?' · sjekk tilgang til valgt API.':'.'));
-  return res.json();
-};
+const api=TomTomApi.create({getKey:()=>el('key').value.trim()});
 function position(){
   if(!navigator.geolocation) return Promise.reject(Error('GPS er utilgjengelig på denne enheten.'));
   return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),()=>reject(Error('GPS-posisjon mangler. Sjekk stedstilgang.')),{enableHighAccuracy:true,timeout:15000,maximumAge:10000}));
@@ -506,7 +497,10 @@ async function planRoute(selection=null){
     current={r,a,b,segments,waypoints,stations,hotels:[],chargers:[],loading:true,stationError:errors.join(' ')};
     render();el('result').hidden=false;
     const journey=Journey.begin(r,a,b,stations,outward[0].reference,errors.join(' '),waypoints,segments);
-    Cockpit.showTrip();el('message').textContent='Søker etter hoteller med lading …';
+    Cockpit.showTrip();el('message').textContent='Beregner ladeetappene …';
+    await journey;
+    if(!isCurrent() || current?.r!==r)return;
+    el('message').textContent='Søker etter hoteller med lading …';
     const step=Math.max(1,Math.ceil(pts.length/999)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
     const along=params=>Corridor.search(api,{maxDetourTime:600,limit:20,spreadingMode:'plan',...params},{route:{points}}).then(d=>d.results);
     const [hotels,chargers,area]=await Promise.allSettled([
@@ -517,8 +511,8 @@ async function planRoute(selection=null){
     if(!isCurrent() || current?.r!==r)return;
     current.loading=false;
     const hotelErrors=[];
-    if(hotels.status==='fulfilled')current.hotels=hotels.value;else hotelErrors.push('Hoteller langs ruten: '+hotels.reason.message);
-    if(chargers.status==='fulfilled')current.chargers=chargers.value;else hotelErrors.push('Hotelladere langs ruten: '+chargers.reason.message);
+    if(hotels.status==='fulfilled')current.hotels=[...hotels.value];else hotelErrors.push('Hoteller langs ruten: '+hotels.reason.message);
+    if(chargers.status==='fulfilled')current.chargers=[...chargers.value];else hotelErrors.push('Hotelladere langs ruten: '+chargers.reason.message);
     if(area.status==='fulfilled'){
       current.hotels.push(...area.value.hotels);
       current.chargers.push(...area.value.chargers);
@@ -526,7 +520,6 @@ async function planRoute(selection=null){
     }else hotelErrors.push('Hoteller ved reisemålet: '+area.reason.message);
     current.hotelErrors=hotelErrors;errors.push(...hotelErrors);render();
     el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
-    await journey;
   }catch(e){if(isCurrent()){el('message').textContent=e.message;Cockpit.notice(e.message);}}
   finally{
     busy=false;el('submit').disabled=false;

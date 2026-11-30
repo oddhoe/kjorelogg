@@ -77,20 +77,12 @@ const RoadChoice = (() => {
     const length=primary.summary.lengthInMeters;
     const needsCharge=length*settings.useKWhPer100/100000>settings.capacityKWh*(settings.soc-settings.arrivalTarget)/100;
     const compare=!explicit && (via.length>0 || length>=120000 || needsCharge);
-    const pool=[primary];
-    async function loadAlternatives(points){
-      try {
-        const roads=await alternatives(from,to,points);
-        for(const road of roads){
-          if(!road?.legs?.length || !(road.summary?.lengthInMeters>0) || !(road.summary.travelTimeInSeconds>0))continue;
-          if(!pool.some(other=>sameRoad(other,road)))pool.push(road);
-        }
-      }catch{ /* A usable route is already available. */ }
+    const maxTime=primary.summary.travelTimeInSeconds+Math.max(1800,Math.min(5400,primary.summary.travelTimeInSeconds*.3));
+    function limitStatus(error){
+      const code=Number(error?.status ?? error?.message?.match(/\b(401|403|429)\b/)?.[1]);
+      return [401,403,429].includes(code)?code:null;
     }
-    if(compare){
-      if(via.length && !follows(primary,via))await loadAlternatives(via);
-      if(!via.length || !pool.some(road=>follows(road,via)))await loadAlternatives([]);
-    }
+    let routingLimit=null, searchLimit=null;
     const assessed=[];
     async function assess(road){
       const metres=road.summary.lengthInMeters;
@@ -98,7 +90,12 @@ const RoadChoice = (() => {
       try {
         found=await stations(road);
         if(!Array.isArray(found?.stations))throw Error('Ufullstendig svar ved ladesøk.');
-      }catch(error){stationError=error.message;found={stations:[],failedSections:1,totalSections:1};}
+      }catch(error){
+        found={stations:[],failedSections:1,totalSections:1};stationError=error.message;
+        found.limitStatus=limitStatus(error);found.retryAt=error.retryAt;
+      }
+      stationError ||= found.stationError || '';
+      if(found.limitStatus)searchLimit={limitStatus:found.limitStatus,retryAt:found.retryAt,stationError};
       const matches=found.stations.filter(s=>core.eligible(s,networks,strict,ionity));
       const offsets=matches.map(s=>s.detourOffset).filter(m=>Number.isFinite(m) && m>=0 && m<=metres);
       offsets.sort((a,b)=>a-b);
@@ -112,20 +109,39 @@ const RoadChoice = (() => {
         score:road.summary.travelTimeInSeconds/60+Math.max(0,largestGap-target)/1000
           +estimate.legs.reduce((total,l)=>total+l.chargeMinutes,0)};
     }
-    for(const road of pool)assessed.push(await assess(road));
-    // When the usual road cannot meet the energy settings, try other routed roads too.
-    if(compare && via.length && assessed.some(row=>row.usual) && !assessed.some(row=>row.complete)){
-      const count=pool.length;await loadAlternatives([]);
-      for(const road of pool.slice(count))assessed.push(await assess(road));
+    const base=await assess(primary);
+    assessed.push(base);
+    async function compareRoads(points){
+      if(searchLimit || routingLimit)return;
+      let alternativesFound;
+      try{alternativesFound=await alternatives(from,to,points);}
+      catch(error){
+        const code=limitStatus(error);
+        if(code)routingLimit={limitStatus:code,limitService:'routing',retryAt:error.retryAt,stationError:error.message};
+        return;
+      }
+      for(const road of alternativesFound){
+        if(!road?.legs?.length || !(road.summary?.lengthInMeters>0) || !(road.summary.travelTimeInSeconds>0))continue;
+        if(assessed.some(row=>sameRoad(row.road,road)))continue;
+        // A very slow detour can never displace a feasible primary.
+        if(base.complete && road.summary.travelTimeInSeconds>maxTime)continue;
+        assessed.push(await assess(road));
+        if(searchLimit)break;
+      }
     }
-    const base=assessed[0];
-    const acceptable=assessed.filter(row=>!base.complete || row.road===primary ||
-      row.road.summary.travelTimeInSeconds<=primary.summary.travelTimeInSeconds+
-        Math.max(1800,Math.min(5400,primary.summary.travelTimeInSeconds*.3)));
-    acceptable.sort((a,b)=>Number(b.complete)-Number(a.complete) ||
+    if(compare){
+      if(via.length && !base.usual)await compareRoads(via);
+      // Keep a complete primary with dense coverage, and retain the user's usual
+      // corridor when viable. The driver can still explicitly request alternatives.
+      const needAlternatives=via.length
+        ? !assessed.some(row=>row.usual) || !assessed.some(row=>row.complete)
+        : !base.complete || base.coverage!==0 || base.failedSections>0;
+      if(needAlternatives)await compareRoads([]);
+    }
+    assessed.sort((a,b)=>Number(b.complete)-Number(a.complete) ||
       Number(Boolean(a.stationError))-Number(Boolean(b.stationError)) || a.coverage-b.coverage ||
       Number(b.usual)-Number(a.usual) || a.score-b.score);
-    for(const row of acceptable){
+    for(const row of assessed){
       let selectedReference=null;
       if(row.road!==primary || row.usual){
         try{selectedReference=reference(row.road,primary,row.usual?via:[]);}
@@ -133,8 +149,10 @@ const RoadChoice = (() => {
       }
       const reason=row.usual?'Via riksvei 70 og E6 ved Dombås':
         row.road!==primary?'Veivalg med bedre lademuligheter':'';
+      const limited=row.limitStatus?row:!row.complete && (searchLimit || routingLimit);
       return {road:row.road,stations:row.stations,failedSections:row.failedSections || 0,
-        totalSections:row.totalSections || 0,stationError:row.stationError,reference:selectedReference,reason};
+        totalSections:row.totalSections || 0,stationError:limited?.stationError || row.stationError || '',
+        ...(limited && {limitStatus:limited.limitStatus,limitService:limited.limitService || 'search',retryAt:limited.retryAt}),reference:selectedReference,reason};
     }
   }
   return {select,anchors};
