@@ -16,7 +16,20 @@ const Itinerary = (() => {
     for (const [index, segment] of segments.entries()) {
       const metres = segment.road?.summary?.lengthInMeters;
       if (!Number.isFinite(metres) || metres < 0) throw Error('Mangler gyldig kjørelengde mellom to reisepunkter.');
-      for (const station of segment.stations || []) {
+      const required=segment.to?.chargeStation;
+      const previous=segments[index-1]?.to?.chargeStation;
+      const atBoundary=(station,other)=>other && ((station.id && station.id===other.id) || samePoint(station.position,other.position));
+      const found=segment.stations || [];
+      const choices=found.filter(station=>!atBoundary(station,required) && !atBoundary(station,previous));
+      if(required){
+        // The driver chose this physical site. Its offset is the end of this road,
+        // even when the corridor search omitted it or returned a different offset.
+        // Operators can share coordinates while reporting separate availability.
+        const match=found.find(station=>required.id && station.id===required.id);
+        choices.push({...match,...required,dataSources:required.dataSources ?? match?.dataSources,
+          requiredStop:true,finalStop:segment.kind==='final',detourOffset:metres,detourDistance:0,detourTime:0});
+      }
+      for (const station of choices) {
         const local = station.detourOffset;
         // An offset beyond its own road must never place a POI on the next road.
         const valid = Number.isFinite(local) && local >= 0 && local <= metres;

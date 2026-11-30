@@ -61,6 +61,7 @@ const Trip = (() => {
       const offsetM = station.detourOffset;
       if (!Number.isFinite(offsetM) || offsetM < 0 || offsetM > distanceM) {
         result.unknownOffsets++;
+        if(station.requiredStop)return result;
         continue;
       }
       // TomTom reports the extra distance for the whole detour. The split before
@@ -83,6 +84,7 @@ const Trip = (() => {
       if (candidate.stops !== best.stops) return candidate.stops < best.stops;
       return candidate.travelledM < best.travelledM;
     }
+    let missingStop=null;
     for (const place of [...stops, goal]) {
       let best = null;
       for (const prior of reached) {
@@ -90,18 +92,25 @@ const Trip = (() => {
         const distance = place.offsetM - prior.place.offsetM + prior.place.accessM + place.accessM;
         const energyKWh = distance * kWhPerMetre;
         const arrivalSoc = prior.soc - energyKWh / capacityKWh * 100;
-        if (arrivalSoc + tolerance < (place.station ? reserveSoc : arrivalTarget)) continue;
-        if (place.station && arrivalSoc >= departureSoc - tolerance) continue;
-        const chargeKWh = place.station ? (departureSoc - arrivalSoc) / 100 * capacityKWh : 0;
+        const minimum = place.station && !place.station.finalStop ? reserveSoc : arrivalTarget;
+        if (arrivalSoc + tolerance < minimum) continue;
+        if (place.station && !place.station.requiredStop && arrivalSoc >= departureSoc - tolerance) continue;
+        const leaveSoc=place.station && !place.station.finalStop ? Math.max(departureSoc,arrivalSoc) : arrivalSoc;
+        const chargeKWh=(leaveSoc-arrivalSoc)/100*capacityKWh;
         const chargeMinutes = chargeKWh / chargingPower(place.station, chargePower) * 60;
         const detourMinutes = Number.isFinite(place.station?.detourTime) ? Math.max(0, place.station.detourTime) / 60
           : place.accessM / 1000; // comparison estimate at 60 km/h
         const leg = {station: place.station, offsetM: place.offsetM, distanceM: distance,
           energyKWh, departureSoc: prior.soc, arrivalSoc, chargeKWh, chargeMinutes};
-        const candidate = {place, soc: place.station ? departureSoc : arrivalSoc,
+        const candidate = {place, soc: leaveSoc,
           stops: prior.stops + (place.station ? 1 : 0), travelledM: prior.travelledM + distance,
           minutes: prior.minutes + chargeMinutes + detourMinutes + (place.station ? stopPenalty : 0), previous: prior, leg};
         if (better(candidate, best)) best = candidate;
+      }
+      if(place.station?.requiredStop){
+        if(!best){missingStop=place;break;}
+        // Every later path must descend from this stop, including on a return trip.
+        reached.length=0;
       }
       if (best) reached.push(best);
     }
@@ -119,10 +128,10 @@ const Trip = (() => {
       + (node.soc - reserveSoc) / 100 * capacityKWh / kWhPerMetre;
     const furthest = reached.reduce((a,b) => rangeEnd(b) > rangeEnd(a) ? b : a);
     const reachableToM = Math.min(distanceM, Math.max(0, rangeEnd(furthest)));
-    const next = [...stops,goal].filter(p => p === goal || p.offsetM > furthest.place.offsetM);
+    const next = missingStop ? [missingStop] : [...stops,goal].filter(p => p === goal || p.offsetM > furthest.place.offsetM);
     const missingKWh = Math.min(...next.map(p => {
       const metres = p.offsetM - furthest.place.offsetM + furthest.place.accessM + p.accessM;
-      const requiredSoc = p.station ? reserveSoc : arrivalTarget;
+      const requiredSoc = p.station && !p.station.finalStop ? reserveSoc : arrivalTarget;
       return metres * kWhPerMetre + (requiredSoc - furthest.soc) / 100 * capacityKWh;
     }));
     return {...result, status:'gap', legs:trace(furthest), reachableToM, missingKWh: Math.max(0,missingKWh)};

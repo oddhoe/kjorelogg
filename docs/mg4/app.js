@@ -129,7 +129,8 @@ const Waypoints=(()=>{
   function renumber(){
     [...list.children].forEach((row,i)=>{
       const number=i+1;
-      row.querySelector('label').textContent='Mellomstopp '+number;
+      const isCharger=chosen.get(row.querySelector('.via-address').id)?.chargeStation;
+      row.querySelector('label').textContent=(isCharger?'Ladestopp ':'Mellomstopp ')+number;
       for(const [action,text,disabled] of [
         ['up','Flytt mellomstopp '+number+' opp',i===0],
         ['down','Flytt mellomstopp '+number+' ned',number===list.children.length],
@@ -166,8 +167,8 @@ const Waypoints=(()=>{
     const returnLabel=node('label','Også på returen');returnLabel.className='return-via';
     const include=node('input','');include.type='checkbox';include.checked=place?.alsoReturn===true;
     include.onchange=addressChanged;returnLabel.prepend(include);
-    field.className='via-address';row.append(label,actions,field,options,returnLabel);list.append(row);bindAddress(id);
-    if(place){field.value=place.label;chosen.set(id,{lat:place.lat,lon:place.lon,label:place.label});}
+    field.className='via-address';row.append(label,actions,field,options,returnLabel);list.append(row);bindAddress(id);field.addEventListener('input',renumber);
+    if(place){field.value=place.label;chosen.set(id,place);}
     return field;
   }
   el('addVia').onclick=()=>{
@@ -182,7 +183,10 @@ const Waypoints=(()=>{
     return Promise.all(filled.map(async input=>{
       const place=await locate(input.id);
       const alsoReturn=el('roundTrip').checked && input.closest('.waypoint')?.querySelector('.return-via input').checked;
-      return alsoReturn?{...place,alsoReturn:true}:{lat:place.lat,lon:place.lon,label:place.label};
+      const point={lat:place.lat,lon:place.lon,label:place.label};
+      if(place.chargeStation)point.chargeStation=place.chargeStation;
+      if(alsoReturn)point.alsoReturn=true;
+      return point;
     }));
   }
   function visitEditor(onPick){
@@ -215,7 +219,15 @@ const Waypoints=(()=>{
     inner.append(label,input,list,save,status);box.append(heading,inner);
     return box;
   }
-  return {resolve,restore,visitEditor};
+  function addStation(place){
+    const existing=[...list.querySelectorAll('.via-address')].some(input=>{
+      const other=chosen.get(input.id);
+      return other?.chargeStation && Lade.distance(other,place)<10;
+    });
+    if(existing)throw Error('Denne ladestasjonen er allerede lagt inn.');
+    addressChanged();add(place);renumber();
+  }
+  return {resolve,restore,visitEditor,addStation};
 })();
 const storageKey='mg4-ladeplan.tomtom-key';
 const keyInput=el('key');
@@ -329,6 +341,52 @@ function article(name,info,position){
   const a=node('article','');a.append(node('strong',name),node('p',info));
   a.append(navigation(position));return a;
 }
+let stationActionPending=false;
+function stationActions(station){
+  const actions=node('div','');actions.className='station-actions';
+  const add=node('button','Legg til på ruten'), drive=node('button','Kjør til ladestasjonen');
+  add.type=drive.type='button';add.className='light';
+  drive.append(node('small','Ny rute fra min posisjon'));drive.setAttribute('aria-label','Kjør til ladestasjonen');
+  actions.append(add,drive);
+  async function select(direct){
+    if(stationActionPending || busy){Cockpit.notice('Vent til ruteberegningen er ferdig.');return;}
+    const {position:point,poi,id,address,dataSources,chargingPark}=station;
+    const place={lat:point.lat,lon:point.lon,label:Lade.stationName(station),
+      chargeStation:{id,position:{lat:point.lat,lon:point.lon},poi,address,dataSources,chargingPark}};
+    stationActionPending=true;add.disabled=drive.disabled=true;
+    try{
+      if(el('strict').checked && !Lade.lowReservation(station,el('ionityCard').checked))
+        throw Error('Stasjonen mangler en kjent reservasjon under 400 kr med valgt avtale.');
+      if(!direct){
+        if(Journey.hasTrip()){
+          if(await Journey.insertVisit(place))Cockpit.notice('Ladestopp lagt til · '+place.label);
+        }else{
+          Waypoints.addStation(place);
+          if(el('plan').checkValidity())await planRoute();
+          else{
+            const missing=el('plan').querySelector('input:invalid');
+            if(missing)Cockpit.reveal(missing);
+            Cockpit.notice('Ladestopp lagt til. Fyll ut turen og velg «Beregn rute».');
+          }
+        }
+        return;
+      }
+      const invalid=[keyInput,...['soc','capacity','use','arrivalSoc','departureSoc','chargePower'].map(el)]
+        .find(input=>!input.validity.valid);
+      if(invalid){Cockpit.reveal(invalid);invalid.focus();invalid.reportValidity();return;}
+      const rev=searchRevision, trip=Journey.current();
+      Cockpit.notice('Henter din posisjon …');
+      const here=await position();
+      if(rev!==searchRevision || trip!==Journey.current() || busy)return;
+      const soc=Journey.batteryAt(here) ?? el('soc').valueAsNumber;
+      RouteOptions.reset();
+      await Journey.directToStation(place,here,soc);
+    }catch(error){Cockpit.notice(error.message);}
+    finally{stationActionPending=false;add.disabled=drive.disabled=false;}
+  }
+  add.onclick=()=>select(false);drive.onclick=()=>select(true);
+  return actions;
+}
 function stationArticle(p){
   const hold=Lade.payment(p,el('ionityCard').checked);
   const payment=hold===null?'Ukjent reservasjon':hold===0?'IONITYs eget RFID-kort · 0 kr':'Mer Connect · 300 kr';
@@ -336,7 +394,7 @@ function stationArticle(p){
   const a=article(Lade.stationName(p),distance+payment,p.position);
   const b=node('button','Følg ledighet til dette stoppet');
   b.className='light';b.onclick=()=>watch(p);
-  a.append(document.createElement('br'),b);return a;
+  a.append(stationActions(p),b);return a;
 }
 function hotelArticle({hotel,station,distance,onsite}){
   const a=article(hotel.poi.name,onsite?.text || '',hotel.position);
@@ -506,7 +564,7 @@ function manualSoc(){
 }
 el('soc').addEventListener('input',manualSoc);
 Cockpit.mount({
-  key:keyInput.value.trim(),position,changedSoc:manualSoc,
+  key:keyInput.value.trim(),position,changedSoc:manualSoc,stationActions,
   nearby:async center=>{
     const data=await api('search/2/nearbySearch/.json',{...center,radius:15000,limit:50,categorySet:7309,connectorSet:Lade.ccs});
     return (data.results || []).filter(p=>p.position && p.poi);

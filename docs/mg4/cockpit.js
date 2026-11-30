@@ -112,8 +112,8 @@ const Cockpit = (() => {
     slider.style.setProperty('--soc-level', (valid ? value : 0) + '%');
     slider.setAttribute('aria-valuetext', valid ? value.toLocaleString('nb-NO') + ' prosent' : 'Batterinivå mangler');
   }
-  function mount({key, position, nearby, changedSoc}) {
-    map = DriveMap.mount(get('driveMap'), {key});
+  function mount({key, position, nearby, changedSoc, stationActions}) {
+    map = DriveMap.mount(get('driveMap'), {key, stationActions});
     const sheet = get('plannerSheet'), handle = get('sheetHandle');
     handle.onclick = () => expand(!sheet.classList.contains('expanded'));
     let startY = null;

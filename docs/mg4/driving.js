@@ -34,7 +34,7 @@ const Driving = (() => {
   }
   function syncNative() {
     native({
-      type:'route', id:leg.id, replaces:leg.replaces || '', name:leg.name, isChargeStop:Boolean(leg.station),
+      type:'route', id:leg.id, replaces:leg.replaces || '', name:leg.name, isChargeStop:Boolean(leg.station), finalCharger:Boolean(leg.station?.finalStop),
       targetKind:targetKind(), isWaypoint:Boolean(leg.visit || leg.turnaround),
       active:leg.route.legs.flatMap(l => l.points), future:leg.futurePaths || [],
       stops:(leg.stops || []).map(p => ({...p.station.position, name:p.station.poi.name})),
@@ -142,12 +142,12 @@ const Driving = (() => {
       if(fromFix)Journey.progress(leg.id,lastGood.point,p.currentSoc,fix.timestamp);
     }
     if(fromFix && p.status==='arrived' && validFix(fix)){
-      if(leg.station)Journey.reachedCharger(leg.id);
+      if(leg.station){if(Journey.reachedCharger(leg.id))return;}
       else if(Journey.arrived(leg.id,p.currentSoc))return;
     }
     const turn=p.turn && {...p.turn,metres:p.turn.distanceM};
     const shortfall=matched && (leg.energyRisk || (freshSoc()!==null && Number.isFinite(p.arrivalSoc) && p.arrivalSoc < leg.reserveSoc-1));
-    const unavailable=matched && leg.availability && leg.availability.state!=='available' && p.remainingS<=300;
+    const unavailable=matched && !leg.station?.requiredStop && leg.availability && leg.availability.state!=='available' && p.remainingS<=300;
     const offroute=p.status==='offroute';
     const reason=offroute?'offroute':unavailable || shortfall?'energy':null;
     const canReroute=!!reason && validFix(fix) && (offroute || rerouteSoc()!==null);

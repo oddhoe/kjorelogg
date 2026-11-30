@@ -23,9 +23,12 @@ const Lade = (() => {
     if(network(p)==='IONITY' && ionityCard) return 0;
     return network(p)==='Mer' && p.address?.countryCode==='NO' ? 300 : null;
   }
+  function lowReservation(p,ionityCard){
+    const hold=payment(p,ionityCard);
+    return hold!==null && hold<400;
+  }
   function eligible(p, networks, strict, ionityCard=false) {
-    const hold = payment(p, ionityCard);
-    return networks.includes(network(p)) && (!strict || (hold !== null && hold < 400));
+    return networks.includes(network(p)) && (!strict || lowReservation(p,ionityCard));
   }
   function hotelSockets(p) {
     return (p.chargingPark?.connectors || []).filter(c=>[...ac,ccs].includes(c.connectorType) && [11,22].includes(c.ratedPowerKW));
@@ -73,6 +76,6 @@ const Lade = (() => {
     }
     return results;
   }
-  return {photonPlaces,speed,tomtom,mercator,directions,due,ccs,ac,operators,network,stationName,payment,eligible,hotelSockets,available,distance,parseSoc};
+  return {photonPlaces,speed,tomtom,mercator,directions,due,ccs,ac,operators,network,stationName,payment,lowReservation,eligible,hotelSockets,available,distance,parseSoc};
 })();
 if(typeof module !== 'undefined') module.exports=Lade;

@@ -9,6 +9,9 @@ const Places = (() => {
     const {lat, lon} = value;
     const label = typeof value.label === 'string' && value.label.trim()
       ? value.label.trim() : lat.toFixed(6) + ', ' + lon.toFixed(6);
+    const station=value.chargeStation;
+    if(station?.poi?.name && station.position?.lat===lat && station.position?.lon===lon)
+      return {lat,lon,label,chargeStation:station};
     return {lat, lon, label};
   }
 
@@ -38,7 +41,7 @@ const Places = (() => {
   function samePlan(left, right) {
     const a=[left.from,...(left.via || []),left.to],b=[right.from,...(right.via || []),right.to];
     return Boolean(left.roundTrip)===Boolean(right.roundTrip) && a.length===b.length &&
-      a.every((point,index)=>point.lat===b[index].lat && point.lon===b[index].lon && Boolean(point.alsoReturn)===Boolean(b[index].alsoReturn));
+      a.every((point,index)=>point.lat===b[index].lat && point.lon===b[index].lon && Boolean(point.chargeStation)===Boolean(b[index].chargeStation) && Boolean(point.alsoReturn)===Boolean(b[index].alsoReturn));
   }
 
   function mount({usePlaces, currentPlace, position}) {

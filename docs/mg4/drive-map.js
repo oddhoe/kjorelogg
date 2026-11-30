@@ -14,7 +14,7 @@ const DriveMap = (() => {
     return [lat, lon];
   }
 
-  function mount(container, {key = ''} = {}) {
+  function mount(container, {key = '', stationActions} = {}) {
     const map = L.map(container, {
       zoomControl: false, attributionControl: false, minZoom: 2, maxZoom: 19,
       worldCopyJump: true, zoomSnap: 0.5
@@ -236,7 +236,13 @@ const DriveMap = (() => {
         const icon = L.divIcon({className: 'drive-charger-marker ' + (leg ? 'planned' : 'optional'),
           html: bolt, iconSize: leg ? [32,32] : [24,24]});
         const marker = L.marker(coord, {icon, title: label, alt: label, zIndexOffset: leg ? 400 : 0})
-          .bindPopup(popup, {maxWidth: 245}).addTo(stationsLayer);
+          .bindPopup(source=>{
+            const {paddingTopLeft,paddingBottomRight}=padding();
+            Object.assign(source.getPopup().options,{autoPanPaddingTopLeft:paddingTopLeft,autoPanPaddingBottomRight:paddingBottomRight});
+            // Construct buttons on opening so they belong to the selected station.
+            if(!popup.querySelector('.station-actions'))popup.append(stationActions(station));
+            return popup;
+          }, {maxWidth: 255}).addTo(stationsLayer);
         if (minutes) marker.bindTooltip(minutes, {permanent: true, direction:'right', offset:[11,0], className:'charge-duration'});
       }
       for (const leg of plannedStops) add(leg.station, leg);
