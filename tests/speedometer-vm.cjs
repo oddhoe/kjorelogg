@@ -44,6 +44,7 @@ async function createSpeedometer(fetch) {
     navigator: {geolocation: {watchPosition(fn) { receivePosition = fn; return 1; }}},
     setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/speed-sign-regions.js'), 'utf8'), context);
   vm.runInContext(script, context, {filename: 'speed.html'});
   await vm.runInContext('startGPS()', context);
   assert.equal(typeof receivePosition, 'function');

@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0f17">
 <title>Speedometer GPS</title>
+<script defer src="speed-sign-regions.js"></script>
 <style>
 :root{--bg:#0b0f17;--text:#f7fafc;--muted:#9aa7b8;--ok:#2ee59d;--warn:#ffcc00;--danger:#ff3030;--border:rgba(255,255,255,.14);--shadow:0 24px 70px rgba(0,0,0,.45);--safeTop:env(safe-area-inset-top);--safeBottom:env(safe-area-inset-bottom)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -34,6 +35,7 @@ body{position:fixed;inset:0;padding:calc(10px + var(--safeTop)) 12px calc(10px +
 .subline{color:var(--muted);font-size:16px;font-weight:800;line-height:1.2;min-height:38px;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 .sign-row{display:flex;justify-content:center;align-items:center;gap:18px;flex-wrap:nowrap;min-height:154px}
 .speed-sign{width:142px;height:142px;border-radius:50%;background:#fff;color:#111;border:14px solid #df1818;display:grid;place-items:center;font-size:56px;font-weight:900;box-shadow:0 12px 30px rgba(0,0,0,.35),inset 0 0 0 2px rgba(0,0,0,.05);font-variant-numeric:tabular-nums;transition:transform .15s ease,filter .15s ease}
+.speed-sign.yellow-face:not(.unknown):not(.marine):not(.general-limit){background:#ffcd00}
 .speed-sign.unknown{color:#666;border-color:#777;font-size:48px}.speed-sign.blink{animation:blinkSign .55s steps(2,start) infinite}@keyframes blinkSign{0%,100%{transform:scale(1);filter:brightness(1);box-shadow:0 12px 30px rgba(0,0,0,.35)}50%{transform:scale(1.08);filter:brightness(1.2);box-shadow:0 12px 30px rgba(0,0,0,.35),0 0 28px 8px rgba(255,48,48,.65)}}
 .speed-sign.general-limit{border-color:#d6aa52;border-radius:24px;background:#fff5d9}
 .data-credit{color:var(--muted);font-size:11px;text-align:center}.data-credit a{color:inherit}
@@ -1056,6 +1058,7 @@ function onPos(pos){
  if(heading==null&&reliableMove)heading=bearingBetween(...gps.lastPos,lat,lon);
  gps._lastFixTs=ts;
  gps.lastPos=[lat,lon];
+ el.speedSign.classList.toggle('yellow-face',globalThis.usesYellowSpeedSign?.(lat,lon)===true);
  gps.acc=Number.isFinite(acc)&&acc>=0?acc:null;
  gps.speed=Number.isFinite(spd)&&spd>=0?spd:null;
  gps.courseSpeed=gps.speed??(reliableMove?moved/dt:null);
