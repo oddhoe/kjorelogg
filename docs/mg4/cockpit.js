@@ -1,7 +1,7 @@
 // The main map follows the active leg until the driver chooses another view.
 const Cockpit = (() => {
   let map, overview = [], leg = [], planned = [], future = [], routeStations = null;
-  let showAll = false, whole = true, driving = false, lastPosition = null, lastPositionAt = 0;
+  let showAll = false, whole = true, driving = false;
   let nearbyRequest = 0, nearbyShown = false, noticeTimer;
   const get = id => document.getElementById(id);
 
@@ -200,14 +200,12 @@ const Cockpit = (() => {
     updateSoc();
   }
   function setPosition(point, center = false) {
-    lastPosition = point;
-    lastPositionAt = Number.isFinite(point.timestamp) ? point.timestamp : Date.now();
     map.setPosition(point, {center});
   }
   function recenter() {
-    if (!lastPosition || Date.now() - lastPositionAt > 20000) return false;
-    map.setPosition(lastPosition, {center:true});
-    return true;
+    if (!driving) return;
+    map.resize();
+    map.followCar();
   }
   function previewAlternatives(routes,index) { map?.previewAlternatives(routes,index); }
   function setDriving(on) {

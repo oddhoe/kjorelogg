@@ -29,6 +29,7 @@ const DriveMap = (() => {
     let destination = null;
     let routeLine, positionMarker, activeBase, fallback = false, theme = 'night';
     let framed = null, fitting = false, driving = false, following = false;
+    let resumeTimer = null, driveFixTime = null, driveZoom = 16;
     let futureBounds = L.latLngBounds([]), fullFrame = true;
     try { if (localStorage.getItem('mg4-ladeplan.map-theme') === 'day') theme = 'day'; } catch {}
     key = String(key || '').trim();
@@ -283,17 +284,30 @@ const DriveMap = (() => {
       optionsBounds=bounds;
       fitAlternatives();
     }
+    function followCar() {
+      if (!driving) return;
+      clearTimeout(resumeTimer);
+      following = true;
+      const age = Date.now() - driveFixTime;
+      if (!positionMarker || driveFixTime === null || age < 0 || age > 15000 || document.hidden) return;
+      centerOn(positionMarker.getLatLng(), driveZoom);
+      framed = 'position';
+    }
     function setDriving(on) {
       if (driving === Boolean(on)) return;
+      clearTimeout(resumeTimer);
       driving = Boolean(on);
       following = driving;
+      driveFixTime = null;
+      driveZoom = 16;
       framed = null;
       if (driving) requestAnimationFrame(placeDriveCredits);
       else fit(true);
     }
     function setPosition(location, {center = false} = {}) {
       const coord = coordinates(location);
-      if (!coord) return;
+      if (!coord || (driving && !Number.isFinite(location.timestamp))) return;
+      if (driving) driveFixTime = location.timestamp;
       if (positionMarker) positionMarker.setLatLng(coord);
       else {
         const icon = L.divIcon({className: 'drive-location-marker', iconSize: [22,22], html: '<i></i>'});
@@ -306,10 +320,11 @@ const DriveMap = (() => {
       const heading = Number.isFinite(location.heading) && location.heading >= 0 && location.heading < 360;
       marker.classList.toggle('oriented', heading);
       if (heading) marker.style.setProperty('--bearing', location.heading + 'deg');
-      if (center || (driving && following)) {
-        centerOn(coord, driving ? 16 : 15);
+      if (driving) {
+        if (following || center) followCar();
+      } else if (center) {
+        centerOn(coord, 15);
         framed = 'position';
-        if (driving) following = true;
       }
     }
 
@@ -332,13 +347,27 @@ const DriveMap = (() => {
       const readings = document.querySelector('.drive-top');
       if (readings) new ResizeObserver(placeDriveCredits).observe(readings);
     }
-    function releaseFrame() { if (!fitting) { framed = null; following = false; } }
-    map.on('dragstart zoomstart', releaseFrame);
-    map.on('keydown', e => { if (e.originalEvent.key.startsWith('Arrow')) releaseFrame(); });
+    // Let the driver inspect the map briefly. Programmatic camera updates also emit
+    // Leaflet movement events and must never be mistaken for a gesture.
+    map.on('movestart', () => {
+      if (fitting) return;
+      framed = null;
+      if (driving) {
+        following = false;
+        clearTimeout(resumeTimer);
+      }
+    });
+    map.on('moveend', () => {
+      if (!driving || fitting || following) return;
+      driveZoom = map.getZoom();
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(followCar, 5000);
+    });
     // Fit the new exposed area once after rotation. Keep manual pan/zoom intact.
     map.on('resize', ({oldSize, newSize}) => {
       if ((oldSize.x > oldSize.y) === (newSize.x > newSize.y)) return;
       requestAnimationFrame(() => {
+        if (driving) { if (following) followCar(); return; }
         if (framed === 'route') fit();
         else if (framed === 'alternatives') fitAlternatives();
         else if (framed === 'position' || framed === 'initial') {
@@ -351,7 +380,7 @@ const DriveMap = (() => {
     framed = 'initial';
     loadTiles();
     return {
-      setRoute, setFuturePaths, setDestination, setStations, setStationsVisible, setPosition, setDriving, previewAlternatives, fit, getCenter,
+      setRoute, setFuturePaths, setDestination, setStations, setStationsVisible, setPosition, setDriving, followCar, previewAlternatives, fit, getCenter,
       zoom(delta) { map.setZoom(map.getZoom() + delta); },
       resize() { map.invalidateSize({pan: false}); },
       setKey(value) {

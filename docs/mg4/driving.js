@@ -6,6 +6,7 @@ const Driving = (() => {
   let riskType=null;
   let availabilityCheck = 0, checking = false, version = 0;
   let previousFuture, previousStops, nativeStatus;
+  let locationGeneration=0, interrupted=false;
   function native(payload) {
     window.webkit?.messageHandlers?.mg4Drive?.postMessage(payload);
   }
@@ -169,20 +170,28 @@ const Driving = (() => {
     const lastAttempt=offroute?lastReroute:lastEnergyRoute;
     if(fix.timestamp-riskSince>=confirmationMs && (lastAttempt===null || now-lastAttempt>=retryMs))requestReroute();
   }
-  function cancelLocation() {
+  function cancelLocation(keepFix=false) {
+    locationGeneration++;
     if (watchId!==null) navigator.geolocation?.clearWatch(watchId);
-    watchId=null; clearInterval(clock); clock=null; fix=null; positionError='';
+    watchId=null; clearInterval(clock); clock=null;
+    if(!keepFix)fix=null;
+    positionError='';
   }
   function beginLocation() {
     if (clock!==null) return;
     clock=setInterval(tick,2000);
     if (!navigator.geolocation) {positionError='GPS er utilgjengelig.';return;}
+    const generation=locationGeneration;
     watchId=navigator.geolocation.watchPosition(p=>{
-      if (!active || !leg || (fix && p.timestamp<=fix.timestamp)) return;
+      if (generation!==locationGeneration || !active || !leg || (fix && p.timestamp<=fix.timestamp)) return;
       fix=p; positionError='';
-      if (validFix(p)) Cockpit.setPosition({lat:p.coords.latitude,lon:p.coords.longitude,heading:p.coords.heading});
       tick(true);
+      // Place the marker after the guidance panels have taken their new size.
+      if(active && leg && fix===p && validFix(p)){
+        Cockpit.setPosition({lat:p.coords.latitude,lon:p.coords.longitude,heading:p.coords.heading,timestamp:p.timestamp});
+      }
     },error=>{
+      if(generation!==locationGeneration || !active || !leg)return;
       fix=null; resetRisk();
       positionError=error.code===1?'Gi stedstilgang for å følge ruten.':'Venter på GPS-posisjon.';
       tick();
@@ -202,7 +211,7 @@ const Driving = (() => {
     try {return await pendingStart;} finally {pendingStart=null;}
   }
   function end() {
-    active=false;fix=null;progress=null;lastGood=null;resetRisk();lastReroute=null;lastEnergyRoute=null;pendingRoute=null;retryFailed=false;
+    active=false;interrupted=false;fix=null;progress=null;lastGood=null;resetRisk();lastReroute=null;lastEnergyRoute=null;pendingRoute=null;retryFailed=false;
     cancelLocation();DriveView.show(false);Cockpit.setDriving(false);
   }
   function stop() {
@@ -219,7 +228,20 @@ const Driving = (() => {
   }
   function mount() {
     DriveView.mount({onStop:stop,onRecenter:()=>Cockpit.recenter(),onReroute:requestReroute,onContinue:finishCharge});
-    document.addEventListener('visibilitychange',()=>{if(active && !document.hidden)tick();});
+    function markInterrupted(){interrupted=active;}
+    function resumeDriving(){
+      if(!interrupted || document.hidden || !active || !leg)return;
+      interrupted=false;
+      Cockpit.recenter();
+      // Re-register once on return: an interrupted browser watch can remain silent.
+      // In-flight callbacks from the previous watch must not move the car backwards.
+      cancelLocation(true);resetRisk();beginLocation();tick();
+    }
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)markInterrupted();else resumeDriving();});
+    window.addEventListener('blur',markInterrupted);
+    window.addEventListener('pagehide',markInterrupted);
+    window.addEventListener('focus',resumeDriving);
+    window.addEventListener('pageshow',event=>{if(event.persisted)resumeDriving();});
     window.mg4CarPlayStart = start;
     window.mg4CarPlayStop = id => { if(active && leg?.id===id) stop(); };
     window.mg4CarPlayParked = id => Journey.reachedCharger(id);
