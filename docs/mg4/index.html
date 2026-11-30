@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark">
   <title>MG4 Ladeplan</title>
   <link rel="stylesheet" href="vendor/leaflet.css?v=a78371028241">
-  <link rel="stylesheet" href="style.css?v=88bb8657da1a">
+  <link rel="stylesheet" href="style.css?v=c987d19999ec">
   <link rel="stylesheet" href="map.css?v=ecafb3df9ebc">
   <script defer src="vendor/leaflet.js?v=db49d009c841"></script>
   <script defer src="drive-map.js?v=eef32789ed8e"></script>
@@ -19,20 +19,21 @@
   <script defer src="trip.js?v=17454bd2790f"></script>
   <script defer src="nav.js?v=9b0de4294f9e"></script>
   <script defer src="leg-status.js?v=1263ed573a8d"></script>
-  <script defer src="trip-memory.js?v=a668b2578f3d"></script>
-  <script defer src="journey.js?v=052375bc1094"></script>
-  <script defer src="places.js?v=c576093d83a4"></script>
+  <script defer src="trip-memory.js?v=e207a31826e7"></script>
+  <script defer src="trip-timing.js?v=2403f14847dd"></script>
+  <script defer src="journey.js?v=3f5768bfbe95"></script>
+  <script defer src="places.js?v=3688e2e6e2ed"></script>
   <script defer src="cockpit.js?v=731563f584ba"></script>
   <script defer src="guidance.js?v=0bee8756a1fb"></script>
-  <script defer src="drive-view.js?v=3e5f95a870a6"></script>
+  <script defer src="drive-view.js?v=81f1232bd5ee"></script>
   <script defer src="consumption-learning.js?v=bb07c294e68f"></script>
-  <script defer src="driving.js?v=25ab8c8422dc"></script>
+  <script defer src="driving.js?v=d21888f62183"></script>
   <script defer src="route-options.js?v=1b85a4ed0ef6"></script>
   <script defer src="itinerary.js?v=702bc8ef8399"></script>
   <script defer src="road-choice.js?v=71d8a5ddc0f3"></script>
   <script defer src="road-plan.js?v=38b1ce27b280"></script>
   <script defer src="tomtom-api.js?v=dac55928863a"></script>
-  <script defer src="app.js?v=af374594bcec"></script>
+  <script defer src="app.js?v=f1b8eab4620d"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -118,6 +119,7 @@
         <div id="driveRisk" role="status" hidden></div>
         <div id="driveStatus" role="status" hidden></div>
         <button id="driveReroute" class="light" type="button" hidden>Beregn fra min posisjon</button>
+        <button id="driveCharging" class="light" type="button" hidden>Start lading</button>
         <button id="driveContinue" type="button" hidden>Fortsett etter lading</button>
       </section>
     </div>
@@ -126,6 +128,17 @@
   <main id="plannerSheet" aria-label="Ruteplanlegger">
     <button id="sheetHandle" type="button" aria-label="Utvid ruteplanleggeren" aria-expanded="false" aria-controls="panelContent"><span></span></button>
     <div id="panelContent">
+      <section id="tripReport" class="result-block" aria-labelledby="reportTitle" hidden>
+        <div class="overview-heading"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><h2 id="reportTitle" tabindex="-1">Turrapport</h2></div>
+        <p id="reportDestination"></p>
+        <dl class="report-metrics">
+          <div><dt>Kjøretid</dt><dd id="reportDriving"></dd></div>
+          <div><dt>Ladetid</dt><dd id="reportCharging"></dd></div>
+          <div><dt>Tid ved ladestopp</dt><dd id="reportStops"></dd></div>
+        </dl>
+        <small id="reportNote"></small>
+        <button id="reportDone" type="button">Ny tur</button>
+      </section>
       <form id="plan">
         <div class="search-row">
           <div class="destination">

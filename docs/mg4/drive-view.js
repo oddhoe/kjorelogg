@@ -83,6 +83,7 @@ const DriveView = (() => {
     get('driveExit').onclick = () => actions.onStop?.();
     get('driveRecenter').onclick = () => actions.onRecenter?.();
     get('driveReroute').onclick = () => actions.onReroute?.();
+    get('driveCharging').onclick = () => actions.onToggleCharging?.();
     get('driveContinue').onclick = () => actions.onContinue?.();
     const voice = get('driveVoice');
     voice.hidden = !window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function';
@@ -149,6 +150,8 @@ const DriveView = (() => {
     optional('driveStatus', snapshot.status === 'arrived' ? '' : (states[snapshot.status] ?? snapshot.status ?? ''));
     optional('driveAvailability', snapshot.availabilityText || '');
     get('driveReroute').hidden = !(snapshot.canReroute && actions.onReroute);
+    get('driveCharging').hidden = !(snapshot.canToggleCharging && actions.onToggleCharging);
+    if (snapshot.canToggleCharging) write('driveCharging', snapshot.charging ? 'Stopp lading' : 'Start lading');
     get('driveContinue').hidden = !(snapshot.canContinue && actions.onContinue);
     if (snapshot.canContinue) write('driveContinue',snapshot.liveDeparture ? 'Ferdig ladet · fortsett' : 'Oppgi batterinivå etter lading');
     if (isMatched) speak(snapshot);

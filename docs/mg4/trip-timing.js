@@ -1,0 +1,98 @@
+// Elapsed guidance, charger visits and driver-marked charging are independent measurements.
+const TripTiming = (() => {
+  // The phone ticks every two seconds and CarPlay reports fixes about every ten.
+  // An unobserved gap can include hours with the app suspended or the car parked.
+  const maxDriveGap = 60000;
+
+  function create() {
+    return {mode:'idle', lastAt:null, driveSpans:[], stopSince:null, drivingMs:0, stopMs:0, chargingMs:0, stopCount:0,
+      charging:false, marked:false, partialDriving:false, partialCharging:false, partialStops:false};
+  }
+
+  function observe(t, now) {
+    if (t.mode !== 'driving' || !Number.isFinite(now) || now <= t.lastAt) return;
+    if (now - t.lastAt > maxDriveGap) t.driveSpans.push([now, now]);
+    else t.driveSpans.at(-1)[1] = now;
+    t.lastAt = now;
+  }
+
+  function idle(t, now) {
+    if (t.mode === 'driving') {
+      observe(t, now);
+      // WebKit can receive a CarPlay arrival after the phone's clock resumed.
+      // Count only observed spans before that arrival, including time in traffic.
+      const elapsed = t.driveSpans.reduce((sum,[a,b]) => sum + Math.max(0, Math.min(b,now)-a), 0);
+      t.drivingMs += elapsed;
+      if (now-t.driveSpans[0][0] > elapsed) t.partialDriving = true;
+      t.driveSpans = [];
+    } else if (t.mode === 'stop') {
+      const end = Math.max(t.lastAt, now);
+      t.stopMs += end-t.stopSince;
+      if (t.charging) t.chargingMs += end-t.lastAt;
+      if (!t.marked) t.partialCharging = true;
+      t.stopSince = null;
+    }
+    t.mode = 'idle';
+    t.charging = false;
+    t.marked = false;
+    t.lastAt = null;
+  }
+
+  function drive(t, now) {
+    if (t.mode !== 'idle') return;
+    t.mode = 'driving';
+    t.driveSpans = [[now, now]];
+    t.lastAt = now;
+  }
+
+  function park(t, now) {
+    if (t.mode === 'stop') return;
+    idle(t, now);
+    t.stopCount++;
+    t.mode = 'stop';
+    t.stopSince = now;
+    t.lastAt = now;
+  }
+
+  function toggleCharging(t, now) {
+    if (t.mode !== 'stop') return false;
+    const time = Math.max(now, t.lastAt);
+    if (t.charging) t.chargingMs += time-t.lastAt;
+    t.lastAt = time;
+    t.charging = !t.charging;
+    t.marked = true;
+    return true;
+  }
+
+  function restore(state, now) {
+    const t = state.timing;
+    if (t) {
+      if (t.mode === 'driving') {
+        // A restored trip waits for the driver to start guidance again. End at
+        // the last saved observation, never at the time the app happened to reopen.
+        if (now > t.lastAt) t.partialDriving = true;
+        idle(t, t.lastAt);
+      }
+      return t;
+    }
+    const migrated = create();
+    migrated.partialDriving = Boolean(state.started || state.hasDriven || state.parked || state.pause || state.number > 1);
+    if (state.parked || state.visited?.length) {
+      migrated.partialCharging = true;
+      migrated.partialStops = true;
+      migrated.stopCount = state.visited?.length || 0;
+    }
+    if (state.parked) park(migrated, now);
+    return migrated;
+  }
+
+  function report(t, reason, destination, now) {
+    idle(t, now);
+    return {reason, destination, drivingSeconds:t.drivingMs/1000, chargingSeconds:t.chargingMs/1000,
+      stopSeconds:t.stopMs/1000, stopCount:t.stopCount, partialDriving:t.partialDriving,
+      partialCharging:t.partialCharging, partialStops:t.partialStops};
+  }
+
+  return {create, observe, idle, drive, park, toggleCharging, restore, report};
+})();
+if (typeof module !== 'undefined') module.exports = TripTiming;

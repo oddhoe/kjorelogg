@@ -196,6 +196,12 @@ body:not(:has(#tripOverview:not([hidden]))) .quick-actions .to-overview { displa
 #overviewMetrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 12px 0 0; font-variant-numeric: tabular-nums; }
 #overviewMetrics dt { color: #b7c6bf; font-size: .73rem; }
 #overviewMetrics dd { margin: 0; font-size: 1rem; font-weight: 650; }
+#tripReport { margin: 0 0 14px; }
+#reportDestination { color: var(--muted); }
+.report-metrics { margin: .75rem 0; font-variant-numeric: tabular-nums; }
+.report-metrics div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.report-metrics dd { margin: 0; font-weight: 680; }
+#reportDone { min-height: 44px; margin-top: .5rem; color: #193427; background: var(--mint); }
 
 /* Keep the map interactive between the direction and arrival cards. */
 body.is-driving :is(#plannerSheet,.map-toolbar) { display: none; }
@@ -268,6 +274,7 @@ body.is-driving #mapNotice:not(:empty) { z-index: 5; top: 42%; }
 }
 #driveHud:focus { outline: none; }
 #driveContinue { width: 100%; min-height: 44px; margin-top: 8px; background: var(--mint); color: #193427; }
+#driveCharging { min-height: 44px; margin-top: 8px; }
 @media (orientation:landscape) and (min-width:550px) and (max-height:480px) {
   #driveHud { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; inset: max(var(--hud-edge),env(safe-area-inset-top)) auto var(--hud-bottom) var(--hud-left); width: var(--hud-panel); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; pointer-events: auto; }
   #driveHud .drive-top, #driveHud #driveBottom { position: static; width: 100%; }

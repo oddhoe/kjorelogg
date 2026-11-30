@@ -19,6 +19,7 @@ el('gps').onclick=async()=>{
   } catch(e) { Cockpit.notice(e.message); }
 };
 const chosen = new Map();
+const pendingSuggestions = new WeakMap();
 let searchRevision=0;
 function addressChanged(){
   searchRevision++;RouteOptions.reset();
@@ -34,6 +35,7 @@ function addressChanged(){
 function selectPlace(id,place,changed=addressChanged){
   const field=el(id);
   if(field.value!==place.label || chosen.get(id)!==place) changed();
+  cancelSuggestions(field);
   field.value=place.label;
   chosen.set(id,place);
   showOptions(id,[]);
@@ -82,34 +84,42 @@ function showOptions(id,options,changed=addressChanged) {
     list.append(button);
   }
 }
+function cancelSuggestions(field) {
+  clearTimeout(pendingSuggestions.get(field)?.timer);
+  pendingSuggestions.delete(field);
+}
 function bindAddress(id,changed=addressChanged,field=el(id)) {
-  let pending;
   field.addEventListener('input',()=>{
     const query=field.value.trim();
     changed();
-    chosen.delete(id);clearTimeout(pending);showOptions(id,[]);
+    chosen.delete(id);cancelSuggestions(field);showOptions(id,[]);
     if(query.length<2 || coordinates(query)) return;
     el(id+'List').textContent='Søker …';
-    pending=setTimeout(async()=>{
-      if(!field.isConnected)return;
+    const request={};
+    pendingSuggestions.set(field,request);
+    const waiting=()=>field.isConnected && pendingSuggestions.get(field)===request &&
+      field.value.trim()===query && !chosen.has(id);
+    request.timer=setTimeout(async()=>{
+      if(!waiting())return;
       try {
         const options=await suggestions(query);
-        if(field.isConnected && field.value.trim()===query && !chosen.has(id)){
+        if(waiting()){
           showOptions(id,options,changed);
           if(!options.length) el(id+'List').textContent='Ingen treff. Prøv sted, adresse eller postnummer.';
         }
-      } catch { if(field.isConnected && field.value.trim()===query && !chosen.has(id)) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
+      } catch { if(waiting()) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
     },450);
   });
 }
 for(const id of ['from','to'])bindAddress(id);
 async function locate(id,changed=addressChanged){
   const field=el(id);
+  const revision=searchRevision;
   const value=field.value.trim(), coords=coordinates(value), selection=chosen.get(id);
   if(coords) return coords;
   if(selection?.label===value) return selection;
   const options=await suggestions(value);
-  if(el(id)!==field || field.value.trim()!==value) throw Error('Adressen ble endret. Beregn ruten på nytt.');
+  if(revision!==searchRevision || el(id)!==field || field.value.trim()!==value) throw Error('Adressen ble endret. Beregn ruten på nytt.');
   if(!options.length) throw Error('Fant ingen adresse for '+value);
   showOptions(id,options,changed);Cockpit.reveal(field);field.focus();
   throw Error('Velg adressen i trefflisten.');
@@ -220,6 +230,57 @@ const Waypoints=(()=>{
   }
   return {resolve,restore,visitEditor,addStation};
 })();
+function clearTripDestination(){
+  ++searchRevision;
+  replanRevision=null;busy=false;el('submit').disabled=false;
+  const destination=el('to');
+  cancelSuggestions(destination);
+  destination.value='';
+  chosen.delete('to');showOptions('to',[]);
+  Waypoints.restore([]);el('roundTrip').checked=false;
+  Places.close();RouteOptions.reset();stopSpeed();
+}
+function recordedDuration(seconds,partial,missing='Ukjent'){
+  if(!Number.isFinite(seconds) || seconds<0 || (partial && seconds===0))return missing;
+  if(seconds>0 && seconds<1)return partial?'Under 1 sek registrert':'Under 1 sek';
+  const minutes=Math.floor(seconds/60),hours=Math.floor(minutes/60);
+  let duration;
+  if(hours)duration=hours+' t'+(minutes%60?' '+minutes%60+' min':'');
+  else if(minutes || !seconds)duration=minutes+' min';
+  else duration=Math.floor(seconds)+' sek';
+  return partial?'Minst '+duration:duration;
+}
+function showTripReport(report,sendToCar=true){
+  const arrived=report.reason==='arrived';
+  const destination=arrived?'Fremme ved '+report.destination:'Tur avsluttet · Planlagt reisemål '+report.destination;
+  const driving=recordedDuration(report.drivingSeconds,report.partialDriving);
+  const charging=recordedDuration(report.chargingSeconds,report.partialCharging,'Ikke registrert');
+  const stops=recordedDuration(report.stopSeconds,report.partialStops);
+  el('reportDestination').textContent=destination;
+  el('reportDriving').textContent=driving;
+  el('reportCharging').textContent=charging;
+  el('reportStops').textContent=stops;
+  const notes=['Kjøretid følger aktiv kjøreveiledning.'];
+  if(report.stopCount || report.partialStops){
+    notes.push('Ladetid måles fra «Start lading». Tid ved ladestopp inkluderer ventetid.');
+  }else notes.push('Ingen registrerte ladestopp.');
+  if(report.partialDriving || report.partialStops)notes.push('Tidsregistreringen er ufullstendig.');
+  el('reportNote').textContent=notes.join(' ');
+  el('tripReport').hidden=false;
+  Cockpit.expand();
+  el('plannerSheet').scrollTop=0;
+  el('reportTitle').focus({preventScroll:true});
+  if(sendToCar)Driving.showTripReport?.({title:destination,driving:'Kjøretid '+driving,
+    charging:'Ladetid '+charging,stops:'Tid ved ladestopp '+stops});
+}
+function dismissTripReport(){
+  el('tripReport').hidden=true;
+  TripMemory.dismissReport();
+}
+el('reportDone').onclick=()=>{
+  dismissTripReport();
+  el('to').focus();
+};
 const storageKey='mg4-ladeplan.tomtom-key';
 const keyInput=el('key');
 function hideKey() {
@@ -513,7 +574,13 @@ function loadVehicle(profile){
   Driving.selectVehicle(id);
   Driving.setKey(keyInput.value.trim());
   Cockpit.updateSoc();
+  el('tripReport').hidden=true;
   Journey.resume();
+  const report=TripMemory.readReport();
+  if(report && !Journey.hasTrip()){
+    clearTripDestination();
+    showTripReport(report,false);
+  }
   syncConsumptionFields();
   el('arrivalSoc').dispatchEvent(new Event('change'));
 }

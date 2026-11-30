@@ -171,15 +171,16 @@ const Driving = (() => {
       lastGood={point:{lat:fix.coords.latitude,lon:fix.coords.longitude},soc:p.currentSoc,timestamp:fix.timestamp};
       if(fromFix)Journey.progress(leg.id,lastGood.point,p.currentSoc,fix.timestamp);
     }
+    if(fromFix || !document.hidden)Journey.observeDrive?.(leg.id,fromFix?fix.timestamp:now);
     if(fromFix && p.status==='arrived' && validFix(fix)){
-      if(leg.station){if(Journey.reachedCharger(leg.id))return;}
-      else if(Journey.arrived(leg.id,p.currentSoc))return;
+      if(leg.station){if(Journey.reachedCharger(leg.id,fix.timestamp))return;}
+      else if(Journey.arrived(leg.id,p.currentSoc,fix.timestamp))return;
     }
     const turn=p.turn && {...p.turn,metres:p.turn.distanceM};
     const shortfall=matched && (leg.energyRisk || (freshSoc()!==null && Number.isFinite(p.arrivalSoc) && p.arrivalSoc < leg.reserveSoc-1));
     const unavailable=matched && !leg.station?.requiredStop && leg.availability && leg.availability.state!=='available' && p.remainingS<=300;
     const offroute=p.status==='offroute';
-    const reason=offroute?'offroute':unavailable || shortfall?'energy':null;
+    const reason=leg.parked?null:offroute?'offroute':unavailable || shortfall?'energy':null;
     const canReroute=!!reason && validFix(fix) && (offroute || rerouteSoc()!==null);
     if(matched)retryFailed=false;
     const status=offroute && pendingRoute?.id===leg.id ? 'rerouting' :
@@ -188,7 +189,8 @@ const Driving = (() => {
       remainingSeconds:p.remainingS,etaMs:p.etaMs,currentSoc:p.currentSoc,socSource:p.source,
       arrivalSoc:p.arrivalSoc,reserveSoc:leg.reserveSoc,speedKmh:p.speedKmh,speedLimitKmh:p.speedLimitKmh,
       turn,status:positionError || status,canReroute:canReroute && !pendingRoute,shortfallKWh:p.shortfallKWh,
-      canContinue:p.status==='arrived' && !!leg.station,liveDeparture:freshSoc()!==null,availabilityText:leg.availabilityText || ''});
+      charging:Journey.isCharging?.()===true,canToggleCharging:!!leg.station && !leg.station.finalStop && !!leg.parked,
+      canContinue:!!leg.parked || (p.status==='arrived' && !!leg.station),liveDeparture:freshSoc()!==null,availabilityText:leg.availabilityText || ''});
     if (matched && Number.isFinite(p.remainingS) && p.remainingS<=300) checkArrival();
     if(!canReroute || pendingRoute){resetRisk();return;}
     if(!fromFix)return;
@@ -250,7 +252,7 @@ const Driving = (() => {
     if (leg) Cockpit.showTrip();
   }
   function finishCharge() {
-    if (!leg?.station || progress?.status!=='arrived') return;
+    if (!leg?.station || (!leg.parked && progress?.status!=='arrived')) return;
     const soc=freshSoc();
     if(soc!==null)return Journey.continueCharging(soc);
     stop();
@@ -258,7 +260,8 @@ const Driving = (() => {
     if(input){Cockpit.reveal(input);input.focus();}
   }
   function mount() {
-    DriveView.mount({onStop:stop,onRecenter:()=>Cockpit.recenter(),onReroute:requestReroute,onContinue:finishCharge});
+    DriveView.mount({onStop:stop,onRecenter:()=>Cockpit.recenter(),onReroute:requestReroute,onContinue:finishCharge,
+      onToggleCharging:()=>Journey.toggleCharging()});
     function markInterrupted(){interrupted=active;breakLearning('phone');}
     function resumeDriving(){
       if(!interrupted || document.hidden || !active || !leg)return;
@@ -275,8 +278,22 @@ const Driving = (() => {
     window.addEventListener('pageshow',event=>{if(event.persisted)resumeDriving();});
     window.mg4CarPlayStart = start;
     window.mg4CarPlayStop = id => { if(active && leg?.id===id) stop(); };
-    window.mg4CarPlayParked = id => Journey.reachedCharger(id);
-    window.mg4CarPlayArrive = data => Journey.arrived(data.id,data.soc);
+    window.mg4CarPlayParked = data => {
+      const id = typeof data==='string' ? data : data?.id;
+      if(!leg || leg.id!==id)return false;
+      Journey.reachedCharger(id,data?.timestamp);
+      return true;
+    };
+    window.mg4CarPlayArrive = data => Journey.arrived(data.id,data.soc,data.timestamp);
+    window.mg4CarPlayEnd = id => {
+      if(!leg || leg.id!==id)return false;
+      return Journey.finish()!==false;
+    };
+    window.mg4CarPlayToggleCharging = data => {
+      if(!leg?.station || leg.id!==data?.id || typeof data.charging!=='boolean')return false;
+      if(Journey.isCharging()!==data.charging)Journey.toggleCharging(data.timestamp);
+      return Journey.isCharging()===data.charging;
+    };
     window.mg4CarPlayLearningInterrupted = id => {if(leg?.id===id)breakLearning('car');};
     window.mg4CarPlayProgress = data => {
       if(leg?.id===data.id){
@@ -287,7 +304,8 @@ const Driving = (() => {
             capacity:leg.capacityKWh,factor:leg.learningFactor,now:Date.now()});
         }else breakLearning('car');
       }
-      Journey.progress(data.id,data,data.soc,data.timestamp);
+      if(data.matched!==false)Journey.progress(data.id,data,data.soc,data.timestamp);
+      Journey.observeDrive?.(data.id,data.timestamp);
     };
     window.mg4CarPlayContinue = soc => Journey.continueCharging(soc);
     window.mg4CarPlayBackOnRoute = id => {
@@ -304,5 +322,6 @@ const Driving = (() => {
     native({type:'stations',showAll,stations});
   }
   function showVisitPause(name) { native({type:'visitPause',name}); }
-  return {get vehicleId(){return vehicleId;},selectVehicle,consumptionCalibration:()=>learning.calibration(),mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,setKey:key=>native({type:'key',key})};
+  return {refreshTiming:()=>tick(),get vehicleId(){return vehicleId;},selectVehicle,consumptionCalibration:()=>learning.calibration(),mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,
+    showTripReport:report=>native({type:'tripReport',...report}),setCharging:charging=>native({type:'charging',charging}),setKey:key=>native({type:'key',key})};
 })();

@@ -1,7 +1,7 @@
 const Places = (() => {
   const storageKey = 'mg4-ladeplan.places.v1';
   let lastPlan = null;
-  let refreshPlans;
+  let refreshPlans, closePanel;
 
   function place(value) {
     if (!value || !Number.isFinite(value.lat) || Math.abs(value.lat) > 90
@@ -173,10 +173,11 @@ const Places = (() => {
     plansButton.onclick = () => view === 'plans' ? setView('') : plans();
     homeButton.onclick = () => view === 'home' ? setView('') : home();
     refreshPlans = () => { if (view === 'plans') plans(); };
+    closePanel = () => setView('');
     setView('');
   }
 
-  return {mount, planned};
+  return {mount, planned, close: () => closePanel?.()};
 })();
 
 if (typeof module !== 'undefined') module.exports = Places;
