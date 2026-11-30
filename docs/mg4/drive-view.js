@@ -179,9 +179,10 @@ const DriveView = (() => {
       metric('Lading ved planlagte stopp', 'Ca. ' + number.format(Math.round(plan.chargeKwh*price)) + ' kr');
     }
     if (Number.isFinite(plan.energyKwh)) metric('Anslått forbruk', number.format(plan.energyKwh) + ' kWh');
-    if(plan.environment){
+    if(plan.consumptionBasis)metric('Forbruksgrunnlag',plan.consumptionBasis);
+    if(plan.environment || plan.consumptionBasis){
       if(plan.metres>0)metric('Anslått snittforbruk',number.format(plan.energyKwh*100000/plan.metres)+' kWh/100 km');
-      metric('Vær og terreng på planlagt rute',plan.environment+' · Open-Meteo / Copernicus');
+      if(plan.environment)metric('Vær og terreng på planlagt rute',plan.environment+' · Open-Meteo / Copernicus');
     }
     if (Number.isFinite(plan.arrivalSoc)) metric('Batteri ved reisemålet', percent(plan.arrivalSoc));
     if (plan.hasTolls === true) metric('Bompenger', 'Ja');

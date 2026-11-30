@@ -399,12 +399,22 @@ function hotelArticle({hotel,station,distance,onsite}){
   }
   return a;
 }
+const overviewEnergyModels=new WeakMap();
+function overviewModel(rows,opts){
+  const {useKWhPer100:base,automaticConsumption:automatic}=opts;
+  const factor=opts.calibration?.factor ?? 1;
+  const cached=overviewEnergyModels.get(rows);
+  if(cached && cached.base===base && cached.automatic===automatic && cached.factor===factor)return cached.model;
+  const model=RouteEnergy.model(rows,base,{automatic,factor});
+  overviewEnergyModels.set(rows,{base,automatic,factor,model});
+  return model;
+}
 function updateEnergy(){
   if(!current) return;
   const r=current.r;
-  const cap=el('capacity').valueAsNumber, use=el('use').valueAsNumber, soc=el('soc').valueAsNumber;
+  const opts=Journey.settings(), cap=opts.capacityKWh,use=opts.useKWhPer100,soc=opts.soc;
   const outgoing=current.segments.filter(s=>!s.returnStop);
-  const models=el('environment').checked && outgoing.every(s=>s.energyModel) ? outgoing.map(s=>s.energyModel) : [];
+  const models=el('environment').checked && outgoing.every(s=>s.energyRows) ? outgoing.map(s=>overviewModel(s.energyRows,opts)) : [];
   const kwh=models.length?models.reduce((sum,m)=>sum+m.total,0):r.summary.lengthInMeters/100000*use;
   el('energy').textContent=cap>0 && use>0 && Number.isFinite(soc)?'Anslått forbruk '+kwh.toFixed(1)+' kWh · '+(soc*cap/100>=kwh?'anslått '+Math.round(soc-100*kwh/cap)+' % ved mål uten lading.':'trenger minst '+(kwh-soc*cap/100).toFixed(1)+' kWh ekstra uten reserve.'):'Fyll inn bilverdier for energianslag.';
 }
@@ -442,8 +452,26 @@ function render(){
     'Ingen hotelltreff med dokumentert lading eller registrert 11/22 kW-lader innen 1 km.';
 
 }
+const consumptionPrefs='mg4-ladeplan.consumption-v1';
+function syncConsumptionFields(){
+  const auto=el('automaticConsumption').checked;
+  el('use').disabled=auto;el('manualUseLabel').hidden=auto;el('manualUseHelp').hidden=auto;
+  el('autoUseHelp').hidden=!auto;
+}
+try{
+  const prefs=JSON.parse(localStorage.getItem(consumptionPrefs));
+  if(typeof prefs?.automatic==='boolean')el('automaticConsumption').checked=prefs.automatic;
+  if(typeof prefs?.environment==='boolean')el('environment').checked=prefs.environment;
+  if(Number.isFinite(prefs?.manual) && prefs.manual>=1 && prefs.manual<=60)el('use').value=prefs.manual;
+}catch{}
+syncConsumptionFields();
+for(const id of ['automaticConsumption','environment','use'])el(id).addEventListener('input',()=>{
+  syncConsumptionFields();
+  try{localStorage.setItem(consumptionPrefs,JSON.stringify({automatic:el('automaticConsumption').checked,
+    environment:el('environment').checked,manual:el('use').valueAsNumber}));}catch{}
+});
 let replanRevision=null;
-for(const id of ['environment','operators','strict','ionityCard','soc','capacity','use','departureSoc','arrivalSoc','stopPreference','chargePower']) {
+for(const id of ['automaticConsumption','environment','operators','strict','ionityCard','soc','capacity','use','departureSoc','arrivalSoc','stopPreference','chargePower']) {
   el(id).addEventListener('input',()=>{
     if(busy){
       addressChanged();replanRevision=searchRevision;
@@ -451,7 +479,9 @@ for(const id of ['environment','operators','strict','ionityCard','soc','capacity
     }
     if(selected)stopWatch();
     render();
-    if(current && !current.loading)Journey.reconfigure(current.r,current.a,current.b,current.stations);
+    if(current && !current.loading){
+      Journey.reconfigure(current.r,current.a,current.b,current.stations)?.then(()=>updateEnergy());
+    }
     else if(!current)Journey.reconfigureStored();
   });
 }
@@ -594,3 +624,4 @@ RouteOptions.mount(el('routeOptions'),{
 Driving.mount();
 Driving.setKey(keyInput.value.trim());
 Journey.resume();
+syncConsumptionFields();

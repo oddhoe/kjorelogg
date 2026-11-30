@@ -7,6 +7,18 @@ const Driving = (() => {
   let availabilityCheck = 0, checking = false, version = 0;
   let previousFuture, previousStops, nativeStatus;
   let locationGeneration=0, interrupted=false;
+  const learning=ConsumptionLearning.create(()=>window.localStorage);
+  let learningSource=null,lastNativeSample=0;
+  function breakLearning(source){
+    if(!source || source===learningSource){learning.reset();learningSource=null;}
+    if(source!=='phone')lastNativeSample=0;
+  }
+  function learn(source,point){
+    if(source==='phone' && lastNativeSample && point.now-lastNativeSample<20000)return;
+    if(source==='car')lastNativeSample=point.now;
+    if(learningSource!==source){learning.reset();learningSource=source;}
+    learning.observe(point);
+  }
   function native(payload) {
     window.webkit?.messageHandlers?.mg4Drive?.postMessage(payload);
   }
@@ -16,14 +28,16 @@ const Driving = (() => {
   }
   function setSoc(soc, source = 'obd') {
     if (!Number.isFinite(soc) || soc < 0 || soc > 100) {
-      if (source==='manual') { sample=null; if(active) tick(); }
+      if (source==='manual') { breakLearning('phone'); sample=null; if(active) tick(); }
       return;
     }
+    if(source!=='obd')breakLearning('phone');
     sample = source === 'obd' ? {soc, timestamp: Date.now()} : null;
     native({type:'soc', soc, source, timestamp:Date.now()});
     if (active) tick();
   }
   function staleSoc() {
+    breakLearning('phone');
     if (sample) sample = {...sample, timestamp:0};
     if (active) tick();
   }
@@ -48,6 +62,7 @@ const Driving = (() => {
   }
   function setLeg(next) {
     if (!next) {
+      breakLearning();
       version++; leg=null; tracker=null; lastGood=null; progress=null;
       previousFuture=null; previousStops=null; nativeStatus=null;
       resetRisk(); retryFailed=false; checking=false; availabilityCheck=0;
@@ -64,6 +79,7 @@ const Driving = (() => {
       nativeStatus !== next.availability?.checkedAt;
     leg = next;
     if (changed) {
+      breakLearning();
       version++; tracker = Guidance.create(leg.route);
       lastGood=null; resetRisk(); retryFailed=false; progress=null; availabilityCheck=0; checking=false;
     }
@@ -136,6 +152,10 @@ const Driving = (() => {
       useKWhPer100:leg.useKWhPer100,energyCurve:leg.energyCurve || [],now});
     progress=p;
     const matched=p.status==='onroute' || p.status==='arrived';
+    if(fromFix && matched && sample && p.source==='obd' && leg.learningFactor){
+      learn('phone',{id:leg.id,offset:p.offsetM,predicted:p.modeledKwhUsed,capacity:leg.capacityKWh,
+        time:fix.timestamp,accuracy:fix.coords.accuracy,soc:sample.soc,sampleTime:sample.timestamp,factor:leg.learningFactor,now});
+    }else if(!matched || !sample || p.source!=='obd')breakLearning('phone');
     if(fromFix && matched && pendingRoute?.id===leg.id && pendingRoute.offroute && !pendingRoute.fromCar)pendingRoute=null;
     if (matched && Number.isFinite(p.currentSoc) && validFix(fix)) {
       lastGood={point:{lat:fix.coords.latitude,lon:fix.coords.longitude},soc:p.currentSoc,timestamp:fix.timestamp};
@@ -211,6 +231,7 @@ const Driving = (() => {
     try {return await pendingStart;} finally {pendingStart=null;}
   }
   function end() {
+    breakLearning();
     active=false;interrupted=false;fix=null;progress=null;lastGood=null;resetRisk();lastReroute=null;lastEnergyRoute=null;pendingRoute=null;retryFailed=false;
     cancelLocation();DriveView.show(false);Cockpit.setDriving(false);
   }
@@ -228,7 +249,7 @@ const Driving = (() => {
   }
   function mount() {
     DriveView.mount({onStop:stop,onRecenter:()=>Cockpit.recenter(),onReroute:requestReroute,onContinue:finishCharge});
-    function markInterrupted(){interrupted=active;}
+    function markInterrupted(){interrupted=active;breakLearning('phone');}
     function resumeDriving(){
       if(!interrupted || document.hidden || !active || !leg)return;
       interrupted=false;
@@ -246,7 +267,18 @@ const Driving = (() => {
     window.mg4CarPlayStop = id => { if(active && leg?.id===id) stop(); };
     window.mg4CarPlayParked = id => Journey.reachedCharger(id);
     window.mg4CarPlayArrive = data => Journey.arrived(data.id,data.soc);
-    window.mg4CarPlayProgress = data => Journey.progress(data.id,data,data.soc,data.timestamp);
+    window.mg4CarPlayLearningInterrupted = id => {if(leg?.id===id)breakLearning('car');};
+    window.mg4CarPlayProgress = data => {
+      if(leg?.id===data.id){
+        const raw=data.learning;
+        if(raw && leg.learningFactor){
+          learn('car',{id:leg.id,offset:raw.offsetM,accuracy:raw.accuracy,time:data.timestamp,
+            sampleTime:raw.obdTimestamp,soc:raw.obdSoc,predicted:raw.modeledKwhUsed,
+            capacity:leg.capacityKWh,factor:leg.learningFactor,now:Date.now()});
+        }else breakLearning('car');
+      }
+      Journey.progress(data.id,data,data.soc,data.timestamp);
+    };
     window.mg4CarPlayContinue = soc => Journey.continueCharging(soc);
     window.mg4CarPlayBackOnRoute = id => {
       if(pendingRoute?.id===id && pendingRoute.fromCar && pendingRoute.offroute)pendingRoute=null;
@@ -262,5 +294,5 @@ const Driving = (() => {
     native({type:'stations',showAll,stations});
   }
   function showVisitPause(name) { native({type:'visitPause',name}); }
-  return {mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,setKey:key=>native({type:'key',key})};
+  return {consumptionCalibration:learning.calibration,mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,setKey:key=>native({type:'key',key})};
 })();

@@ -131,6 +131,7 @@ const Guidance = (() => {
       if (capacityKWh > 0 && Number.isFinite(capacityKWh) && useKWhPer100 >= 0 && Number.isFinite(useKWhPer100)) {
         const percentPerMetre = useKWhPer100/(1000*capacityKWh);
         const usedKwh=interpolate(energyCurve,offsetM);
+        result.modeledKwhUsed=usedKwh;
         const usedSoc=usedKwh===null?offsetM*percentPerMetre:usedKwh/capacityKWh*100;
         const remainingSoc=usedKwh===null?remainingM*percentPerMetre:(energyCurve.at(-1)[1]-usedKwh)/capacityKWh*100;
         if (manual) {

@@ -14,23 +14,24 @@
   <script defer src="core.js?v=40f7b940d2a7"></script>
   <script defer src="corridor.js?v=731d2b957c8b"></script>
   <script defer src="hotels.js?v=b9f09ca18adc"></script>
-  <script defer src="route-energy.js?v=f436d271ca81"></script>
+  <script defer src="route-energy.js?v=bf174ff42d66"></script>
   <script defer src="trip.js?v=17454bd2790f"></script>
   <script defer src="nav.js?v=9b0de4294f9e"></script>
   <script defer src="leg-status.js?v=1263ed573a8d"></script>
   <script defer src="trip-memory.js?v=3e73c990fd15"></script>
-  <script defer src="journey.js?v=1d1329236610"></script>
+  <script defer src="journey.js?v=3aa5aba97c63"></script>
   <script defer src="places.js?v=c576093d83a4"></script>
   <script defer src="cockpit.js?v=731563f584ba"></script>
-  <script defer src="guidance.js?v=f8e0fec7376b"></script>
-  <script defer src="drive-view.js?v=0bda7db15152"></script>
-  <script defer src="driving.js?v=39f20bd20fd1"></script>
+  <script defer src="guidance.js?v=0bee8756a1fb"></script>
+  <script defer src="drive-view.js?v=3e5f95a870a6"></script>
+  <script defer src="consumption-learning.js?v=bd873b106aeb"></script>
+  <script defer src="driving.js?v=66e9aa947314"></script>
   <script defer src="route-options.js?v=1b85a4ed0ef6"></script>
   <script defer src="itinerary.js?v=702bc8ef8399"></script>
   <script defer src="road-choice.js?v=71d8a5ddc0f3"></script>
   <script defer src="road-plan.js?v=38b1ce27b280"></script>
   <script defer src="tomtom-api.js?v=dac55928863a"></script>
-  <script defer src="app.js?v=e1342187853b"></script>
+  <script defer src="app.js?v=1490d80842cd"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -191,12 +192,14 @@
             </fieldset>
             <fieldset class="config-group">
               <legend>Bilinnstillinger</legend>
+              <label><input id="automaticConsumption" type="checkbox" checked> Beregn forbruk automatisk</label>
+              <small id="autoUseHelp">Bruker vintertallene fra din MG4 og justerer for ruten. Pålitelige OBD-målinger tilpasser senere anslag.</small>
               <div class="row">
                 <label>Brukbar kapasitet (kWh)<input id="capacity" value="61.7" type="number" min="1" max="150" step=".1" required></label>
-                <label>Grunnforbruk (kWh/100 km)<input id="use" type="number" min="1" max="60" step=".1" value="20" required></label>
+                <label id="manualUseLabel" hidden>Grunnforbruk (kWh/100 km)<input disabled id="use" type="number" min="1" max="60" step=".1" value="20" required></label>
               </div>
               <label><input id="environment" type="checkbox" checked> Bruk vær og terreng i ladeplanen</label>
-              <small>Oppgi grunnforbruk på flat vei i mildt, vindstille vær. Utvalgte rutepunkter sendes til <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Høydene bygger på Copernicus-terrengdata.</small>
+              <small><span id="manualUseHelp" hidden>Bruk snittet fra flat vei i mildt vær som manuelt grunnforbruk. </span>Utvalgte rutepunkter sendes til <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Høydene bygger på Copernicus-terrengdata.</small>
               <label>Planlagt ladenivå ved avreise fra ladestopp (%)<input id="departureSoc" type="number" min="11" max="100" value="80" required></label>
               <label>Gjennomsnittlig ladeeffekt (kW)<input id="chargePower" type="number" min="1" max="350" step="1" value="75" required></label>
               <small>Ladetidene beregnes fra denne effekten.</small>
