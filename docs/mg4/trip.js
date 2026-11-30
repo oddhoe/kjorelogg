@@ -44,7 +44,7 @@ const Trip = (() => {
     return powers.length ? Math.min(averagePower, Math.max(...powers)) : averagePower;
   }
 
-  function plan({distanceM, capacityKWh, useKWhPer100, soc, departureSoc = 80,
+  function plan({distanceM, energyBetween, capacityKWh, useKWhPer100, soc, departureSoc = 80,
       arrivalTarget = reserveSoc, chargePower = 75, stopPreference = 'optimal'}, stations, allowEdge = () => true) {
     const result = {status: 'invalid', legs: [], reserveSoc, unknownOffsets: 0};
     if (![distanceM, capacityKWh, useKWhPer100, soc, departureSoc, arrivalTarget, chargePower].every(Number.isFinite)
@@ -90,7 +90,8 @@ const Trip = (() => {
       for (const prior of reached) {
         if (!allowEdge(prior.place.station, place.station)) continue;
         const distance = place.offsetM - prior.place.offsetM + prior.place.accessM + place.accessM;
-        const energyKWh = distance * kWhPerMetre;
+        const energyKWh = energyBetween ? energyBetween(prior.place.offsetM,place.offsetM)
+          +(prior.place.accessM+place.accessM)*kWhPerMetre : distance*kWhPerMetre;
         const arrivalSoc = prior.soc - energyKWh / capacityKWh * 100;
         const minimum = place.station && !place.station.finalStop ? reserveSoc : arrivalTarget;
         if (arrivalSoc + tolerance < minimum) continue;
@@ -124,15 +125,24 @@ const Trip = (() => {
     if (last.place === goal) return {...result, status: 'complete', legs: trace(last)};
 
     // A partial plan must never imply that the remaining drive is reachable.
-    const rangeEnd = node => node.place.offsetM - node.place.accessM
-      + (node.soc - reserveSoc) / 100 * capacityKWh / kWhPerMetre;
+    function rangeEnd(node){
+      const budget=(node.soc-reserveSoc)/100*capacityKWh-node.place.accessM*kWhPerMetre;
+      if(!energyBetween)return node.place.offsetM+budget/kWhPerMetre;
+      let low=node.place.offsetM,high=distanceM;
+      while(high-low>1){
+        const mid=(high+low)/2;
+        if(energyBetween(node.place.offsetM,mid)<=budget)low=mid;else high=mid;
+      }
+      return low;
+    }
     const furthest = reached.reduce((a,b) => rangeEnd(b) > rangeEnd(a) ? b : a);
     const reachableToM = Math.min(distanceM, Math.max(0, rangeEnd(furthest)));
     const next = missingStop ? [missingStop] : [...stops,goal].filter(p => p === goal || p.offsetM > furthest.place.offsetM);
     const missingKWh = Math.min(...next.map(p => {
       const metres = p.offsetM - furthest.place.offsetM + furthest.place.accessM + p.accessM;
       const requiredSoc = p.station && !p.station.finalStop ? reserveSoc : arrivalTarget;
-      return metres * kWhPerMetre + (requiredSoc - furthest.soc) / 100 * capacityKWh;
+      const energy=energyBetween?energyBetween(furthest.place.offsetM,p.offsetM)+(furthest.place.accessM+p.accessM)*kWhPerMetre:metres*kWhPerMetre;
+      return energy + (requiredSoc - furthest.soc) / 100 * capacityKWh;
     }));
     return {...result, status:'gap', legs:trace(furthest), reachableToM, missingKWh: Math.max(0,missingKWh)};
   }

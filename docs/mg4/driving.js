@@ -40,7 +40,7 @@ const Driving = (() => {
       stops:(leg.stops || []).map(p => ({...p.station.position, name:p.station.poi.name})),
       visits:(leg.timeline || []).filter(row=>row.kind==='via').map(({target})=>({lat:target.lat,lon:target.lon,name:target.label})),
       metres:leg.route.summary.lengthInMeters, seconds:leg.route.summary.travelTimeInSeconds,
-      capacityKWh:leg.capacityKWh, useKWhPer100:leg.useKWhPer100, soc:leg.startSoc,
+      capacityKWh:leg.capacityKWh, useKWhPer100:leg.useKWhPer100,energyCurve:leg.energyCurve || [], soc:leg.startSoc,
       reserveSoc:leg.reserveSoc, instructions:tracker.instructions || [],
       speeds:tracker.speedSections || [], availabilityId:leg.station?.dataSources?.chargingAvailability?.id || '',
       availability:leg.availability || null
@@ -133,7 +133,7 @@ const Driving = (() => {
     if (!active || !leg || !tracker) return;
     const now=Date.now();
     const p=tracker.update({fix,obd:sample,startSoc:leg.startSoc,capacityKWh:leg.capacityKWh,
-      useKWhPer100:leg.useKWhPer100,now});
+      useKWhPer100:leg.useKWhPer100,energyCurve:leg.energyCurve || [],now});
     progress=p;
     const matched=p.status==='onroute' || p.status==='arrived';
     if(fromFix && matched && pendingRoute?.id===leg.id && pendingRoute.offroute && !pendingRoute.fromCar)pendingRoute=null;

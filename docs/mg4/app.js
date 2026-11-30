@@ -266,7 +266,7 @@ async function routeChoices(a,b,details,alternatives=0,reference=routeReference,
   let data;
   if(details){
     try{
-      data=await api(path,{...base,sectionType:['speedLimit','ferry','tollRoad'],extendedRouteRepresentation:['distance','travelTime']});
+      data=await api(path,{...base,sectionType:['speedLimit','ferry','tollRoad','tunnel'],extendedRouteRepresentation:['distance','travelTime']});
     }catch(error){
       // Some subscriptions have routing but do not grant every enrichment.
       if(!/ (400|403)\b/.test(error.message))throw error;
@@ -403,7 +403,9 @@ function updateEnergy(){
   if(!current) return;
   const r=current.r;
   const cap=el('capacity').valueAsNumber, use=el('use').valueAsNumber, soc=el('soc').valueAsNumber;
-  const kwh=r.summary.lengthInMeters/100000*use;
+  const outgoing=current.segments.filter(s=>!s.returnStop);
+  const models=el('environment').checked && outgoing.every(s=>s.energyModel) ? outgoing.map(s=>s.energyModel) : [];
+  const kwh=models.length?models.reduce((sum,m)=>sum+m.total,0):r.summary.lengthInMeters/100000*use;
   el('energy').textContent=cap>0 && use>0 && Number.isFinite(soc)?'Anslått forbruk '+kwh.toFixed(1)+' kWh · '+(soc*cap/100>=kwh?'anslått '+Math.round(soc-100*kwh/cap)+' % ved mål uten lading.':'trenger minst '+(kwh-soc*cap/100).toFixed(1)+' kWh ekstra uten reserve.'):'Fyll inn bilverdier for energianslag.';
 }
 function render(){
@@ -441,7 +443,7 @@ function render(){
 
 }
 let replanRevision=null;
-for(const id of ['operators','strict','ionityCard','soc','capacity','use','departureSoc','arrivalSoc','stopPreference','chargePower']) {
+for(const id of ['environment','operators','strict','ionityCard','soc','capacity','use','departureSoc','arrivalSoc','stopPreference','chargePower']) {
   el(id).addEventListener('input',()=>{
     if(busy){
       addressChanged();replanRevision=searchRevision;

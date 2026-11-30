@@ -346,7 +346,14 @@ const Journey = (() => {
     const [first,...rest]=plannedLegs;
     // Update road guidance even while energy is unknown or a longer detour needs new charging stops.
     // activate exposes under-reserve legs so Driving can request a full energy plan separately.
-    const {legs}=describe([{...first,road},...rest],startSoc,false);
+    let rate=state.useKWhPer100,energyCurve=[];
+    if(state.useEnvironment){
+      const [rows]=await RouteEnergy.load([{road}]);
+      if(snapshot!==prior || v!==revision || !stillWanted())return false;
+      const model=RouteEnergy.model(rows,rate);
+      if(model.metres){rate=model.total*100000/model.metres;energyCurve=model.portion(0,model.metres,model.metres);}
+    }
+    const {legs}=describe([{...first,road,rate,energyCurve},...rest],startSoc,false);
     if(legs[0].metres<=0 || !legs[0].points.some(p=>
       p.latitude!==legs[0].points[0].latitude || p.longitude!==legs[0].points[0].longitude))
       throw Error('Rutetjenesten returnerte en tom kjørerute.');
@@ -383,6 +390,7 @@ const Journey = (() => {
   }
   function settings(){
     return {
+      useEnvironment:el('environment').checked===true,
       soc:freshObdSoc() ?? el('soc').valueAsNumber,capacityKWh:el('capacity').valueAsNumber,useKWhPer100:el('use').valueAsNumber,
       departureSoc:el('departureSoc').valueAsNumber,arrivalTarget:el('arrivalSoc').valueAsNumber,
       stopPreference:el('stopPreference').value,chargePower:el('chargePower').valueAsNumber,
@@ -393,19 +401,19 @@ const Journey = (() => {
   }
   function describe(routes,startSoc=state.soc,checkReserve=true){
     const legs=[];
-    for(const {station,road,turnaround,edge,visit,boundary,segment} of routes){
+    for(const {station,road,turnaround,edge,visit,boundary,segment,energyCurve,rate=state.useKWhPer100} of routes){
       const metres=road.summary.lengthInMeters,seconds=road.summary.travelTimeInSeconds;
       const points=road.legs.flatMap(l=>l.points);
       if(!Number.isFinite(metres)||metres<0||!Number.isFinite(seconds)||seconds<0||points.length<2 ||
           points.some(p=>!Number.isFinite(p?.latitude)||!Number.isFinite(p.longitude)||Math.abs(p.latitude)>85.05||Math.abs(p.longitude)>180))throw Error('Rutetjenesten returnerte en ufullstendig etappe.');
-      const energyKwh=metres*state.useKWhPer100/100000,remaining=validSoc(startSoc)?startSoc-energyKwh/state.capacityKWh*100:null;
+      const energyKwh=metres*rate/100000,remaining=validSoc(startSoc)?startSoc-energyKwh/state.capacityKWh*100:null;
       const required=boundary?.kind==='final'?state.arrivalTarget:station?reserve:0;
       const underReserve=remaining!==null && remaining<required-1e-7;
       if(checkReserve && (remaining===null || underReserve))return {blocked:edge};
       const arrivalSoc=remaining===null?null:Math.max(0,remaining);
       const departureSoc=station && !station.finalStop?Math.max(arrivalSoc ?? 0,state.departureSoc):arrivalSoc;
       const chargeMinutes=!station?0:arrivalSoc===null?null:(departureSoc-arrivalSoc)*state.capacityKWh/100/Trip.chargingPower(station,state.chargePower)*60;
-      legs.push({station,turnaround,visit,boundary,segment,road,points,metres,seconds,energyKwh,arrivalSoc,departureSoc,chargeMinutes,underReserve});
+      legs.push({station,turnaround,visit,boundary,segment,road,rate,energyCurve,points,metres,seconds,energyKwh,arrivalSoc,departureSoc,chargeMinutes,underReserve});
       startSoc=departureSoc;
     }
     return {legs};
@@ -425,13 +433,14 @@ const Journey = (() => {
     const chargeKwh=chargeSeconds===null?null:stops.reduce((kwh,s)=>kwh+(s.departureSoc-s.arrivalSoc)*state.capacityKWh/100,0);
     const summary={hasTolls,chargeKwh,metres:sum('metres'),driveSeconds,chargeSeconds,ferrySeconds,energyKwh:sum('energyKwh'),
       stopCount:stops.length,arrivalSoc:finalSoc,totalSeconds:chargeSeconds===null?null:driveSeconds+chargeSeconds,finalName:isOutbound()?'Tur/retur via '+state.destination.label:finalPlace().label};
+    if(state.useEnvironment && roads?.every(s=>s.energyModel))summary.environment=RouteEnergy.label(roads.map(s=>s.energyModel));
     const timeline=legs.map(l=>({station:l.station,target:l.visit,kind:l.station?'charge':l.boundary?.kind,arrivalSoc:l.arrivalSoc,chargeMinutes:l.chargeMinutes}));
     state.leg={station:first.station,metres:first.metres,arrival:first.arrivalSoc,boundary:first.boundary};
     state.itinerary=stops.map(s=>stationKey(s.station));
     if(draft){draft=false;TripMemory.write(state,true);}else persist();
     snapshot={id:Date.now()+'-'+v+'-'+(++legSequence),replaces,turnaround:first.turnaround,visit:!first.station && first.boundary?.kind==='via',roadReason:first.segment.reason,timeline,route:first.road,activePoints:first.points,
       origin,target,name,station:first.station,number:state.number,startSoc,
-      capacityKWh:state.capacityKWh,useKWhPer100:state.useKWhPer100,arrivalSoc:first.arrivalSoc,
+      capacityKWh:state.capacityKWh,useKWhPer100:first.rate,energyCurve:first.energyCurve,arrivalSoc:first.arrivalSoc,
       energyRisk:legs.some(l=>l.underReserve),
       finalSoc,chargeMinutes:first.chargeMinutes,stops,futurePaths:rest.map(l=>l.points),destination:finalPlace(),
       reserveSoc:first.boundary?.kind==='final'?state.arrivalTarget:first.station?reserve:0,arrivalTarget:state.arrivalTarget,summary};
@@ -463,6 +472,15 @@ const Journey = (() => {
         state.segmentReasons[segment.key]=segment.reason || '';
       }
       state.reference=roads[0].reference || null;setRouteReference(state.reference);
+      let energyBetween;
+      if(state.useEnvironment){
+        progressText.textContent='Henter temperatur, vind og terreng langs ruten …';
+        const profiles=await RouteEnergy.load(roads);
+        if(v!==revision)return false;
+        const models=profiles.map(rows=>RouteEnergy.model(rows,state.useKWhPer100));
+        roads.forEach((segment,i)=>{segment.energyModel=models[i];});
+        if(models.every(m=>m.metres>0))energyBetween=(a,b)=>RouteEnergy.range(models,a,b);
+      }else roads.forEach(segment=>{delete segment.energyModel;});
       const {distanceM,stations:candidates}=Itinerary.combine(roads);
       if(state.strict && candidates.some(s=>s.requiredStop && !Lade.lowReservation(s,state.ionity)))
         throw Error('Valgt ladestasjon mangler en kjent reservasjon under 400 kr med valgt avtale.');
@@ -477,7 +495,7 @@ const Journey = (() => {
       // keep the energy-verified itinerary available for planning and later status checks.
       let preview=false, serviceFailure=null;
       while(v===revision){
-        const chosen=Trip.plan({...state,distanceM},pool,(from,to)=>!blocked.has(edgeKey(from,to)) &&
+        const chosen=Trip.plan({...state,distanceM,energyBetween},pool,(from,to)=>!blocked.has(edgeKey(from,to)) &&
           (from || !to || preview || !unconfirmedFirst.has(stationKey(to))));
         let selected=chosen.status==='complete'?chosen.legs.map(l=>l.station):null;
         if(restore && Array.isArray(state.itinerary)){
@@ -531,7 +549,11 @@ const Journey = (() => {
             routeCache.set(cacheKey,road);
           }
           const boundary=part.visitSegment?{key:part.visitSegment.key,to:part.visitSegment.to,kind:part.visitSegment.kind}:null;
-          routes.push({...part,road,boundary,edge:edgeKey(part.edgeFrom,part.edgeTo)});
+          const a=part.from.detourOffset ?? 0,b=part.station?.segmentOffset ?? segment.road.summary.lengthInMeters;
+          const model=segment.energyModel;
+          const rate=model && b>a?(model.cumulative(b)-model.cumulative(a))*100000/(b-a):state.useKWhPer100;
+          const energyCurve=model?.portion(a,b,road.summary.lengthInMeters);
+          routes.push({...part,road,boundary,rate,energyCurve,edge:edgeKey(part.edgeFrom,part.edgeTo)});
         }
         const measured=atDeparture()?freshObdSoc():null;
         if(measured!==null && Math.abs(measured-state.soc)>=1){
@@ -604,6 +626,7 @@ const Journey = (() => {
   async function resume(){
     state=TripMemory.read();
     if(!state?.destination || !Array.isArray(state.stations) || !Array.isArray(state.networks)){detach();return;}
+    state.useEnvironment??=el('environment').checked===true;el('environment').checked=state.useEnvironment;
     el('roundTrip').checked=Boolean(state.phase);
     state.waypoints??=[];state.segmentRefs??={};state.segmentReasons??={};
     const targets=RoadPlan.targets(state);

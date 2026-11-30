@@ -104,7 +104,7 @@ const Guidance = (() => {
       return best;
     }
 
-    function update({fix=null,obd=null,startSoc,capacityKWh,useKWhPer100,now=Date.now()}={}) {
+    function update({fix=null,obd=null,startSoc,capacityKWh,useKWhPer100,energyCurve=[],now=Date.now()}={}) {
       const freshObd = !!obd && within(obd.soc,0,100) && within(now-obd.timestamp,0,obdAge);
       const status = fixStatus(fix,now);
       const result = {
@@ -128,15 +128,17 @@ const Guidance = (() => {
         result.remainingS = Math.max(0,timeS-elapsed);
         result.etaMs = now + result.remainingS*1000;
       }
-      if (capacityKWh > 0 && Number.isFinite(capacityKWh) && useKWhPer100 > 0 && Number.isFinite(useKWhPer100)) {
+      if (capacityKWh > 0 && Number.isFinite(capacityKWh) && useKWhPer100 >= 0 && Number.isFinite(useKWhPer100)) {
         const percentPerMetre = useKWhPer100/(1000*capacityKWh);
-        const usedSoc = offsetM*percentPerMetre;
+        const usedKwh=interpolate(energyCurve,offsetM);
+        const usedSoc=usedKwh===null?offsetM*percentPerMetre:usedKwh/capacityKWh*100;
+        const remainingSoc=usedKwh===null?remainingM*percentPerMetre:(energyCurve.at(-1)[1]-usedKwh)/capacityKWh*100;
         if (manual) {
           result.currentSoc = clampPercent(startSoc-usedSoc);
           result.source = offsetM>1 ? 'estimated' : 'manual';
         }
         if (result.currentSoc !== null) {
-          const arrival = (manual ? startSoc-usedSoc : result.currentSoc) - remainingM*percentPerMetre;
+          const arrival = (manual ? startSoc-usedSoc : result.currentSoc) - remainingSoc;
           result.arrivalSoc = clampPercent(arrival);
           result.shortfallKWh = Math.max(0,-arrival/100*capacityKWh);
         }
