@@ -78,6 +78,7 @@ body.is-driving .drive-map :is(.leaflet-control-scale,.leaflet-control-zoom,.rou
 body.is-driving .drive-map .leaflet-control-container .leaflet-top.leaflet-right {
   top: var(--drive-credit-top, 40%); right: max(8px,env(safe-area-inset-right));
 }
+.drive-route-marker.visit { border-radius: 5px; background: #975acb; }
 .drive-route-marker.goal { border-radius: 5px; background: #007657; }
 .drive-charger-marker {
   display: grid; place-items: center; color: #fff5ca; background: #75510d;

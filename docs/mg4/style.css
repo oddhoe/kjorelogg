@@ -112,6 +112,15 @@ summary { cursor: pointer; font-weight: 600; }
 .check { padding: 5px 0; }
 input[type=checkbox] { align-self: start; flex: none; width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--mint); }
 #submit { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 45px; margin-top: 12px; background: var(--mint); color: #193427; }
+#viaPlaces:empty { display: none; }
+#viaPlaces { padding: 0; }
+.waypoint { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.waypoint .via-address, .waypoint .suggest { grid-column: 1/-1; }
+#viaPlaces .return-via { display: none; }
+#plan:has(#roundTrip:checked) #viaPlaces .return-via { display: flex; align-items: center; gap: 8px; grid-column: 1/-1; min-height: 36px; }
+.waypoint-actions { display: flex; gap: 4px; }
+.waypoint .waypoint-actions button { min-width: 38px; min-height: 38px; margin: 0; padding: 4px 8px; }
+.waypoint-actions button:disabled { opacity: .45; }
 .suggest:not(:empty), #placesPanel { position: relative; margin: 7px 0; padding: 7px 10px; background: #22302f; border: 1px solid #445652; border-radius: 12px; font-size: .9rem; }
 .suggest button { display: block; width: 100%; text-align: left; min-height: 40px; border-bottom: 1px solid #3b4d49; border-radius: 0; background: transparent; font-size: .875rem; }
 .suggest button:last-child { border-bottom: none; }

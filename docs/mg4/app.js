@@ -40,9 +40,9 @@ function addressChanged(){
   el('result').hidden=true;
   el('message').textContent='';
 }
-function selectPlace(id,place){
+function selectPlace(id,place,changed=addressChanged){
   const field=el(id);
-  if(field.value!==place.label || chosen.get(id)!==place) addressChanged();
+  if(field.value!==place.label || chosen.get(id)!==place) changed();
   field.value=place.label;
   chosen.set(id,place);
   showOptions(id,[]);
@@ -81,45 +81,142 @@ async function suggestions(value) {
   }
   return options;
 }
-function showOptions(id,options) {
+function showOptions(id,options,changed=addressChanged) {
   const list=el(id+'List');
   list.replaceChildren();
   for(const option of options) {
     const button=node('button',option.label);
     button.type='button';
-    button.onclick=()=>{selectPlace(id,option);el(id).blur();};
+    button.onclick=()=>{selectPlace(id,option,changed);el(id).blur();};
     list.append(button);
   }
 }
-for(const id of ['from','to']) {
-  const field=el(id); let pending;
+function bindAddress(id,changed=addressChanged,field=el(id)) {
+  let pending;
   field.addEventListener('input',()=>{
     const query=field.value.trim();
-    addressChanged();
+    changed();
     chosen.delete(id);clearTimeout(pending);showOptions(id,[]);
     if(query.length<2 || coordinates(query)) return;
     el(id+'List').textContent='Søker …';
     pending=setTimeout(async()=>{
+      if(!field.isConnected)return;
       try {
         const options=await suggestions(query);
-        if(field.value.trim()===query && !chosen.has(id)){
-          showOptions(id,options);
+        if(field.isConnected && field.value.trim()===query && !chosen.has(id)){
+          showOptions(id,options,changed);
           if(!options.length) el(id+'List').textContent='Ingen treff. Prøv sted, adresse eller postnummer.';
         }
-      } catch { if(field.value.trim()===query && !chosen.has(id)) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
+      } catch { if(field.isConnected && field.value.trim()===query && !chosen.has(id)) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
     },450);
   });
 }
-async function locate(id){
-  const value=el(id).value.trim(), coords=coordinates(value), selection=chosen.get(id);
+for(const id of ['from','to'])bindAddress(id);
+async function locate(id,changed=addressChanged){
+  const field=el(id);
+  const value=field.value.trim(), coords=coordinates(value), selection=chosen.get(id);
   if(coords) return coords;
   if(selection?.label===value) return selection;
   const options=await suggestions(value);
-  if(el(id).value.trim()!==value) throw Error('Adressen ble endret. Beregn ruten på nytt.');
+  if(el(id)!==field || field.value.trim()!==value) throw Error('Adressen ble endret. Beregn ruten på nytt.');
   if(!options.length) throw Error('Fant ingen adresse for '+value);
-  showOptions(id,options);el(id).focus();
-  throw Error('Velg adressen i trefflisten og beregn ruten på nytt.');
+  showOptions(id,options,changed);Cockpit.reveal(field);field.focus();
+  throw Error('Velg adressen i trefflisten.');
 }
+const Waypoints=(()=>{
+  const list=el('viaPlaces');
+  let serial=0;
+  function renumber(){
+    [...list.children].forEach((row,i)=>{
+      const number=i+1;
+      row.querySelector('label').textContent='Mellomstopp '+number;
+      for(const [action,text,disabled] of [
+        ['up','Flytt mellomstopp '+number+' opp',i===0],
+        ['down','Flytt mellomstopp '+number+' ned',number===list.children.length],
+        ['remove','Fjern mellomstopp '+number,false]
+      ]){
+        const button=row.querySelector('[data-action="'+action+'"]');
+        button.disabled=disabled;button.setAttribute('aria-label',text);button.title=text;
+      }
+    });
+  }
+  function add(place){
+    const row=node('div',''),id='viaPlace'+(++serial);
+    row.className='waypoint';
+    const label=node('label','');label.htmlFor=id;
+    const field=node('input','');field.id=id;field.autocomplete='off';field.enterKeyHint='search';
+    field.placeholder='Adresse eller sted';field.setAttribute('aria-controls',id+'List');
+    const options=node('div','');options.className='suggest';options.id=id+'List';
+    options.setAttribute('aria-live','polite');
+    const actions=node('div','');actions.className='waypoint-actions';
+    for(const [action,caption] of [['up','↑'],['down','↓'],['remove','Fjern']]){
+      const button=node('button',caption);button.type='button';button.className='light';button.dataset.action=action;
+      button.onclick=()=>{
+        addressChanged();
+        if(action==='up')list.insertBefore(row,row.previousElementSibling);
+        else if(action==='down')list.insertBefore(row.nextElementSibling,row);
+        else {
+          const next=row.nextElementSibling || row.previousElementSibling;
+          chosen.delete(id);row.remove();(next?.querySelector('input') || el('addVia')).focus();
+        }
+        renumber();
+      };
+      actions.append(button);
+    }
+    const returnLabel=node('label','Også på returen');returnLabel.className='return-via';
+    const include=node('input','');include.type='checkbox';include.checked=place?.alsoReturn===true;
+    include.onchange=addressChanged;returnLabel.prepend(include);
+    field.className='via-address';row.append(label,actions,field,options,returnLabel);list.append(row);bindAddress(id);
+    if(place){field.value=place.label;chosen.set(id,{lat:place.lat,lon:place.lon,label:place.label});}
+    return field;
+  }
+  el('addVia').onclick=()=>{
+    const field=add();renumber();Cockpit.reveal(field);field.focus();
+  };
+  function restore(places=[]){
+    for(const input of list.querySelectorAll('.via-address'))chosen.delete(input.id);
+    list.replaceChildren();for(const place of places)add(place);renumber();
+  }
+  function resolve(){
+    const filled=[...list.querySelectorAll('.via-address')].filter(input=>input.value.trim());
+    return Promise.all(filled.map(async input=>{
+      const place=await locate(input.id);
+      const alsoReturn=el('roundTrip').checked && input.closest('.waypoint')?.querySelector('.return-via input').checked;
+      return alsoReturn?{...place,alsoReturn:true}:{lat:place.lat,lon:place.lon,label:place.label};
+    }));
+  }
+  function visitEditor(onPick){
+    const id='nextVisitPlace',box=node('details',''),heading=node('summary','Legg til et besøk underveis');
+    box.className='visit-editor';
+    const inner=node('div','');inner.className='details-inner';
+    const label=node('label','Besøksadresse');label.htmlFor=id;
+    const input=node('input','');input.id=id;input.autocomplete='off';input.enterKeyHint='go';
+    input.placeholder='Adresse, sted eller koordinater';input.setAttribute('aria-controls',id+'List');
+    const list=node('div','');list.id=id+'List';list.className='suggest';list.setAttribute('aria-live','polite');
+    const save=node('button','Legg inn som neste besøk');save.type='button';save.disabled=true;
+    const status=node('small','');status.setAttribute('role','status');
+    // Edits inside the active trip leave its navigation and endpoints intact.
+    chosen.delete(id);
+    const edited=()=>{save.disabled=!input.value.trim();status.textContent='';};
+    bindAddress(id,edited,input);
+    save.onclick=async()=>{
+      if(!input.value.trim() || save.disabled)return;
+      save.disabled=true;status.textContent='';
+      try{
+        const place=await locate(id,edited);
+        if(!input.isConnected)return;
+        input.readOnly=true;list.replaceChildren();
+        if(await onPick(place)===false){status.textContent='Besøket kunne ikke legges inn.';return;}
+        if(input.isConnected){chosen.delete(id);input.value='';box.open=false;}
+      }catch(error){status.textContent=error.message || 'Besøket kunne ikke legges inn.';}
+      finally{input.readOnly=false;save.disabled=!input.value.trim();}
+    };
+    input.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();save.click();}};
+    inner.append(label,input,list,save,status);box.append(heading,inner);
+    return box;
+  }
+  return {resolve,restore,visitEditor};
+})();
 const storageKey='mg4-ladeplan.tomtom-key';
 const keyInput=el('key');
 function hideKey() {
@@ -155,13 +252,13 @@ el('keyRemove').onclick=()=>{
 };
 let routeReference=null;
 function setRouteReference(reference){routeReference=reference;}
-async function routeChoices(a,b,details,alternatives=0,reference=routeReference){
+async function routeChoices(a,b,details,alternatives=0,reference=routeReference,anchors=[]){
   const avoidOptions={avoidTolls:'tollRoads',avoidMotorways:'motorways',avoidFerries:'ferries',avoidBorders:'borderCrossings'};
   const avoid=Object.keys(avoidOptions).filter(id=>el(id).checked).map(id=>avoidOptions[id]);
   const base={traffic:true,travelMode:'car',routeRepresentation:details?'polyline':'summaryOnly',avoid};
   if(alternatives)base.maxAlternatives=alternatives;
   if(details)Object.assign(base,{instructionsType:'text',language:'nb-NO'});
-  const via=details && !alternatives && reference?RouteOptions.via(reference,a,b):[];
+  const via=anchors.length?anchors:details && !alternatives && reference?RouteOptions.via(reference,a,b):[];
   const path='routing/1/calculateRoute/'+[a,...via,b].map(p=>p.lat+','+p.lon).join(':')+'/json';
   let data;
   if(details){
@@ -294,8 +391,13 @@ function render(){
     'Ingen hotelltreff med dokumentert lading eller registrert 11/22 kW-lader innen 1 km.';
 
 }
+let replanRevision=null;
 for(const id of ['operators','strict','ionityCard','soc','capacity','use','departureSoc','arrivalSoc','stopPreference','chargePower']) {
   el(id).addEventListener('input',()=>{
+    if(busy){
+      addressChanged();replanRevision=searchRevision;
+      el('message').textContent='Oppdaterer beregningen med de nye innstillingene …';return;
+    }
     if(selected)stopWatch();
     render();
     if(current && !current.loading)Journey.reconfigure(current.r,current.a,current.b,current.stations);
@@ -315,46 +417,47 @@ for(const id of ['avoidTolls','avoidMotorways','avoidFerries','avoidBorders']){
 async function planRoute(selection=null){
   if(busy)return;
   if(!selection)RouteOptions.reset();
-  const revision=++searchRevision;
+  const revision=++searchRevision, isCurrent=()=>revision===searchRevision;
   busy=true;current=null;Cockpit.setOverview([]);Cockpit.setStations(null);Journey.detach();stopSpeed();
   el('result').hidden=true;el('submit').disabled=true;
   try{
-    el('message').textContent='Henter kjørerute …';
-    const [a,b]=selection?[selection.a,selection.b]:await Promise.all([locate('from'),locate('to')]);
-    if(revision!==searchRevision)return;
-    const r=selection?.road || await route(a,b), pts=r.legs.flatMap(l=>l.points);
-    if(revision!==searchRevision)return;
+    el('message').textContent='Sammenligner kjøreruter og ladestopp …';
+    const [a,b,waypoints]=selection?[selection.a,selection.b,selection.waypoints]:
+      await Promise.all([locate('from'),locate('to'),Waypoints.resolve()]);
+    if(!isCurrent())return;
     document.activeElement?.blur();hideKey();
-    Places.planned(a,b,el('roundTrip').checked);Cockpit.setOverview(pts);
+    const round=el('roundTrip').checked;
+    const state={...Journey.settings(),soc:freshObdSoc() ?? el('soc').valueAsNumber,start:a,origin:a,destination:b,
+      home:round?a:null,via:round?b:null,phase:round?'out':null,waypoints};
+    const segments=await RoadPlan.build(state,RoadPlan.targets(state),{existing:selection?.segments,overrides:selection?.overrides,isCurrent,
+      onSegment:(from,to,i,n)=>{el('message').textContent='Sammenligner veivalg '+i+' av '+n+' · '+from.label+' → '+to.label;}
+    });
+    if(!isCurrent())return;
+    const r=RoadPlan.outward(segments), pts=r.legs.flatMap(l=>l.points);
+    const outward=segments.filter(s=>!s.returnStop), stations=Itinerary.combine(outward).stations;
+    const errors=[...new Set(segments.map(s=>s.stationError || (s.failedSections?
+      'Ufullstendige ladedata mellom '+s.from.label+' og '+s.to.label+'.':'')).filter(Boolean))];
+    Places.planned(a,b,round,waypoints);Cockpit.setOverview(pts);
     el('map').replaceChildren(Cockpit.mapButton('Vis hele ruten på kartet',false));
-    el('routeHeading').textContent=el('roundTrip').checked?'Utreisen':'Hele ruten';
-    el('nav').replaceChildren();el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
-    current={r,a,b,stations:[],hotels:[],chargers:[],loading:true};render();el('result').hidden=false;
-    el('message').textContent='Søker etter ladere og hoteller …';
-    const step=Math.max(1,Math.ceil(pts.length/1000)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
+    el('routeHeading').textContent=round?'Utreisen':'Hele ruten';
+    el('nav').replaceChildren();
+    const viaNames=[...new Set(outward.map(s=>s.reason).filter(Boolean))];
+    el('summary').textContent=[a,...waypoints,b].map(p=>p.label).join(' → ')+' · '+
+      Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min'+
+      (viaNames.length?' · '+viaNames.join(' · '):'');
+    current={r,a,b,segments,waypoints,stations,hotels:[],chargers:[],loading:true,stationError:errors.join(' ')};
+    render();el('result').hidden=false;
+    const journey=Journey.begin(r,a,b,stations,outward[0].reference,errors.join(' '),waypoints,segments);
+    Cockpit.showTrip();el('message').textContent='Søker etter hoteller med lading …';
+    const step=Math.max(1,Math.ceil(pts.length/999)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
     const along=params=>Corridor.search(api,{maxDetourTime:600,limit:20,spreadingMode:'plan',...params},{route:{points}}).then(d=>d.results);
-    const networks=[...el('operators').querySelectorAll('input:checked')].map(box=>box.value);
-    const strict=el('strict').checked, ionity=el('ionityCard').checked;
-    const jobs=await Promise.allSettled([
-      Corridor.stations(api,pts,p=>Lade.eligible(p,networks,strict,ionity)),
+    const [hotels,chargers,area]=await Promise.allSettled([
       along({categorySet:7314}),
       along({categorySet:7309,connectorSet:[...Lade.ac,Lade.ccs].join(','),minPowerKW:11,maxPowerKW:22}),
       HotelSearch.destination(api,b)
     ]);
-    if(!current || current.r!==r)return;
-    const [stops,hotels,chargers,area]=jobs;
+    if(!isCurrent() || current?.r!==r)return;
     current.loading=false;
-    const errors=[];
-    if(stops.status==='fulfilled'){
-      current.stations=stops.value.stations;
-      if(stops.value.failedSections){
-        current.stationWarning='Ufullstendige ladedata for '+stops.value.failedSections+' av '+stops.value.totalSections+' rutedeler.';
-        errors.push(current.stationWarning);
-      }
-    }else{
-      current.stationError=stops.reason.message;
-      errors.push('Ladestasjoner: '+current.stationError);
-    }
     const hotelErrors=[];
     if(hotels.status==='fulfilled')current.hotels=hotels.value;else hotelErrors.push('Hoteller langs ruten: '+hotels.reason.message);
     if(chargers.status==='fulfilled')current.chargers=chargers.value;else hotelErrors.push('Hotelladere langs ruten: '+chargers.reason.message);
@@ -363,14 +466,15 @@ async function planRoute(selection=null){
       current.chargers.push(...area.value.chargers);
       hotelErrors.push(...area.value.errors);
     }else hotelErrors.push('Hoteller ved reisemålet: '+area.reason.message);
-    current.hotelErrors=hotelErrors;
-    const journey=Journey.begin(r,a,b,current.stations,selection?.reference || null,current.stationError || current.stationWarning || '');
-    Cockpit.showTrip();
-    errors.push(...hotelErrors);
-    render();el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
-
+    current.hotelErrors=hotelErrors;errors.push(...hotelErrors);render();
+    el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
     await journey;
-  }catch(e){if(revision===searchRevision){el('message').textContent=e.message;Cockpit.notice(e.message);}}finally{busy=false;el('submit').disabled=false;}
+  }catch(e){if(isCurrent()){el('message').textContent=e.message;Cockpit.notice(e.message);}}
+  finally{
+    busy=false;el('submit').disabled=false;
+    const restart=replanRevision===searchRevision;replanRevision=null;
+    if(restart && el('plan').checkValidity())planRoute();
+  }
 }
 el('roundTrip').addEventListener('change',addressChanged);
 el('plan').onsubmit=e=>{e.preventDefault();planRoute();};
@@ -410,8 +514,9 @@ Cockpit.mount({
 });
 Places.mount({
   usePlaces(points){
-    if(points.from && el('roundTrip').checked!==Boolean(points.roundTrip)){
-      el('roundTrip').checked=Boolean(points.roundTrip);addressChanged();
+    if(points.from){
+      addressChanged();el('roundTrip').checked=Boolean(points.roundTrip);
+      Waypoints.restore(points.via || []);
     }
     for(const id of ['from','to'])if(points[id])selectPlace(id,points[id]);
     el('originDetails').open=true;
@@ -423,11 +528,13 @@ Places.mount({
 RouteOptions.mount(el('routeOptions'),{
   load(){
     if(!current || current.loading || busy)throw Error('Vent til ruten er ferdig beregnet.');
-    return routeChoices(current.a,current.b,true,2);
+    const active=current;
+    return RoadPlan.alternatives(active.segments,()=>current===active);
   },
-  async select(road,reference){
+  async select(road){
     if(!current || busy)throw Error('Vent til beregningen er ferdig.');
-    await planRoute({road,reference,a:current.a,b:current.b});
+    const {a,b,waypoints,segments}=current;
+    await planRoute({a,b,waypoints,segments,overrides:road.overrides});
     if(!Journey.current())throw Error('Veivalget kunne ikke brukes med denne ladeplanen.');
   }
 });

@@ -25,11 +25,18 @@ const Driving = (() => {
     if (sample) sample = {...sample, timestamp:0};
     if (active) tick();
   }
+  function targetKind() {
+    if (leg.station) return 'Neste ladestopp';
+    if (leg.turnaround) return 'Vendepunkt';
+    return leg.visit ? 'Neste besøksstopp' : 'Reisemål';
+  }
   function syncNative() {
     native({
       type:'route', id:leg.id, name:leg.name, isChargeStop:Boolean(leg.station),
+      targetKind:targetKind(), isWaypoint:Boolean(leg.visit || leg.turnaround),
       active:leg.route.legs.flatMap(l => l.points), future:leg.futurePaths || [],
       stops:(leg.stops || []).map(p => ({...p.station.position, name:p.station.poi.name})),
+      visits:(leg.timeline || []).filter(row=>row.kind==='via').map(({target})=>({lat:target.lat,lon:target.lon,name:target.label})),
       metres:leg.route.summary.lengthInMeters, seconds:leg.route.summary.travelTimeInSeconds,
       capacityKWh:leg.capacityKWh, useKWhPer100:leg.useKWhPer100, soc:leg.startSoc,
       reserveSoc:leg.reserveSoc, instructions:tracker.instructions || [],
@@ -120,7 +127,7 @@ const Driving = (() => {
     const unavailable=matched && leg.availability && leg.availability.state!=='available' && p.remainingS<=300;
     const needsRoute=unavailable || p.status==='offroute' || shortfall;
     const canReroute=needsRoute && validFix(fix) && rerouteSoc()!==null;
-    DriveView.update({targetName:leg.name,isChargingStop:!!leg.station,remainingMetres:p.remainingM,
+    DriveView.update({targetName:leg.name,targetKind:targetKind(),remainingMetres:p.remainingM,
       remainingSeconds:p.remainingS,etaMs:p.etaMs,currentSoc:p.currentSoc,socSource:p.source,
       arrivalSoc:p.arrivalSoc,reserveSoc:leg.reserveSoc,speedKmh:p.speedKmh,speedLimitKmh:p.speedLimitKmh,
       turn,status:positionError || p.status,canReroute,shortfallKWh:p.shortfallKWh,
@@ -197,5 +204,6 @@ const Driving = (() => {
     const stations=showAll ? corridor.map(p=>({...p.position,name:p.poi?.name || 'CCS-lader'})) : [];
     native({type:'stations',showAll,stations});
   }
-  return {mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,setKey:key=>native({type:'key',key})};
+  function showVisitPause(name) { native({type:'visitPause',name}); }
+  return {mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,setKey:key=>native({type:'key',key})};
 })();

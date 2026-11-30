@@ -165,6 +165,16 @@ const DriveMap = (() => {
       if(!destination?.turn || map.distance(path[0],coordinates(destination.position))>50)
         add(path[0], 'Start', 'start', percent(destination?.originSoc));
       const last = path[path.length - 1];
+      const displayed=new Set();
+      for(const visit of destination?.visits || []){
+        const coord=coordinates(visit), key=coord?.join(',');
+        if(!coord || displayed.has(key))continue;
+        displayed.add(key);
+        const marker=L.marker(coord,{title:'Besøksstopp · '+visit.label,alt:visit.label,keyboard:false,
+          icon:L.divIcon({className:'drive-route-marker visit',iconSize:[18,18]})}).addTo(endpointsLayer);
+        const caption=document.createElement('span');caption.textContent=visit.label;
+        marker.bindTooltip(caption,{direction:'top'});
+      }
       const turn = coordinates(destination?.turn);
       if(turn)add(turn,'Vendepunkt · '+destination.turn.label,'goal','Vendepunkt · '+percent(destination.turn.soc));
       const goal = coordinates(destination?.position);

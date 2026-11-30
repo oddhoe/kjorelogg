@@ -12,25 +12,33 @@ const Places = (() => {
     return {lat, lon, label};
   }
 
-  function plan(from, to, roundTrip=false) {
+  function plan(from, to, roundTrip=false, via=[]) {
     from = place(from);
     to = place(to);
-    return from && to ? (roundTrip ? {from,to,roundTrip:true} : {from,to}) : null;
+    if(!from || !to || !Array.isArray(via))return null;
+    const points=via.map(raw=>{
+      const point=place(raw);
+      return point && roundTrip && raw.alsoReturn===true?{...point,alsoReturn:true}:point;
+    });
+    if(points.some(p=>!p))return null;
+    return {from,to,...(roundTrip?{roundTrip:true}:{}),...(points.length?{via:points}:{})};
   }
 
-  function planned(from, to, roundTrip=false) {
-    lastPlan = plan(from, to, roundTrip);
+  function planned(from, to, roundTrip=false, via=[]) {
+    lastPlan = plan(from, to, roundTrip, via);
     refreshPlans?.();
   }
 
   function read() {
     const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    const plans = Array.isArray(saved?.plans) ? saved.plans.map(p => plan(p?.from, p?.to, p?.roundTrip===true)).filter(Boolean) : [];
+    const plans = Array.isArray(saved?.plans) ? saved.plans.map(p => plan(p?.from, p?.to, p?.roundTrip===true,p?.via)).filter(Boolean) : [];
     return {home: place(saved?.home), plans};
   }
 
   function samePlan(left, right) {
-    return Boolean(left.roundTrip)===Boolean(right.roundTrip) && ['from', 'to'].every(id => left[id].lat === right[id].lat && left[id].lon === right[id].lon);
+    const a=[left.from,...(left.via || []),left.to],b=[right.from,...(right.via || []),right.to];
+    return Boolean(left.roundTrip)===Boolean(right.roundTrip) && a.length===b.length &&
+      a.every((point,index)=>point.lat===b[index].lat && point.lon===b[index].lon && Boolean(point.alsoReturn)===Boolean(b[index].alsoReturn));
   }
 
   function mount({usePlaces, currentPlace, position}) {
@@ -111,7 +119,9 @@ const Places = (() => {
       }
       if (!saved.plans.length) notice(lastPlan ? 'Ingen lagrede planer ennå.' : 'Beregn en rute for å lagre den her.');
       for (const p of saved.plans) {
-        const label = p.from.label + (p.roundTrip ? ' ⇄ ' : ' → ') + p.to.label;
+        const points=[p.from,...(p.via || []),p.to];
+        if(p.roundTrip && p.via?.length)points.push(...p.via.filter(point=>point.alsoReturn).reverse(),p.from);
+        const label=points.map(place=>place.label).join(p.roundTrip && !p.via?.length ? ' ⇄ ' : ' → ');
         const row = text('div', '');
         row.className = 'places-item';
         const remove = button('Fjern', () => {

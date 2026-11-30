@@ -131,7 +131,7 @@ const DriveView = (() => {
     get('driveGpsSpeed').hidden = !hasSpeed;
     if (hasSpeed) write('driveSpeed', String(Math.round(snapshot.speedKmh)));
     optional('speedLimit', hasLimit ? String(Math.round(snapshot.speedLimitKmh)) : '');
-    write('targetKind', snapshot.isChargingStop ? 'Neste ladestopp' : 'Reisemål');
+    write('targetKind', snapshot.targetKind || 'Etappemål');
     write('nextTarget', snapshot.targetName || 'Etappemål');
     write('timeRemaining', duration(snapshot.remainingSeconds));
     const hasDistance = Number.isFinite(snapshot.remainingMetres);
