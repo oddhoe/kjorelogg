@@ -34,7 +34,7 @@ function addressChanged(){
   if(!current && el('trip').hidden) return;
   current=null;
   Cockpit.setOverview([]);
-  Journey.reset();
+  Journey.detach();
   Cockpit.setStations(null);
   stopSpeed();
   el('result').hidden=true;
@@ -155,13 +155,13 @@ el('keyRemove').onclick=()=>{
 };
 let routeReference=null;
 function setRouteReference(reference){routeReference=reference;}
-async function routeChoices(a,b,details,alternatives=0){
+async function routeChoices(a,b,details,alternatives=0,reference=routeReference){
   const avoidOptions={avoidTolls:'tollRoads',avoidMotorways:'motorways',avoidFerries:'ferries',avoidBorders:'borderCrossings'};
   const avoid=Object.keys(avoidOptions).filter(id=>el(id).checked).map(id=>avoidOptions[id]);
   const base={traffic:true,travelMode:'car',routeRepresentation:details?'polyline':'summaryOnly',avoid};
   if(alternatives)base.maxAlternatives=alternatives;
   if(details)Object.assign(base,{instructionsType:'text',language:'nb-NO'});
-  const via=details && !alternatives && routeReference?RouteOptions.via(routeReference,a,b):[];
+  const via=details && !alternatives && reference?RouteOptions.via(reference,a,b):[];
   const path='routing/1/calculateRoute/'+[a,...via,b].map(p=>p.lat+','+p.lon).join(':')+'/json';
   let data;
   if(details){
@@ -176,7 +176,7 @@ async function routeChoices(a,b,details,alternatives=0){
   if(!data.routes?.length)throw Error('Fant ingen kjørbar rute.');
   return data.routes;
 }
-async function route(a,b,details=true){return (await routeChoices(a,b,details))[0];}
+async function route(a,b,details=true,reference=routeReference){return (await routeChoices(a,b,details,0,reference))[0];}
 function stopWatch(){selected=null; generation++; clearInterval(timer); el('follow').hidden=true;}
 el('end').onclick=stopWatch;
 function watch(p,scroll=true){
@@ -316,7 +316,7 @@ async function planRoute(selection=null){
   if(busy)return;
   if(!selection)RouteOptions.reset();
   const revision=++searchRevision;
-  busy=true;current=null;Cockpit.setOverview([]);Cockpit.setStations(null);Journey.reset();stopSpeed();
+  busy=true;current=null;Cockpit.setOverview([]);Cockpit.setStations(null);Journey.detach();stopSpeed();
   el('result').hidden=true;el('submit').disabled=true;
   try{
     el('message').textContent='Henter kjørerute …';
@@ -325,8 +325,9 @@ async function planRoute(selection=null){
     const r=selection?.road || await route(a,b), pts=r.legs.flatMap(l=>l.points);
     if(revision!==searchRevision)return;
     document.activeElement?.blur();hideKey();
-    Places.planned(a,b);Cockpit.setOverview(pts);
+    Places.planned(a,b,el('roundTrip').checked);Cockpit.setOverview(pts);
     el('map').replaceChildren(Cockpit.mapButton('Vis hele ruten på kartet',false));
+    el('routeHeading').textContent=el('roundTrip').checked?'Utreisen':'Hele ruten';
     el('nav').replaceChildren();el('summary').textContent=a.label+' → '+b.label+' · '+Math.round(r.summary.lengthInMeters/1000)+' km · '+Math.ceil(r.summary.travelTimeInSeconds/60)+' min';
     current={r,a,b,stations:[],hotels:[],chargers:[],loading:true};render();el('result').hidden=false;
     el('message').textContent='Søker etter ladere og hoteller …';
@@ -366,6 +367,7 @@ async function planRoute(selection=null){
     await journey;
   }catch(e){if(revision===searchRevision){el('message').textContent=e.message;Cockpit.notice(e.message);}}finally{busy=false;el('submit').disabled=false;}
 }
+el('roundTrip').addEventListener('change',addressChanged);
 el('plan').onsubmit=e=>{e.preventDefault();planRoute();};
 el('obd').onclick=()=>{
   if(window.webkit?.messageHandlers?.obd) window.webkit.messageHandlers.obd.postMessage('connect');
@@ -403,7 +405,10 @@ Cockpit.mount({
 });
 Places.mount({
   usePlaces(points){
-    for(const [id,place] of Object.entries(points)) selectPlace(id,place);
+    if(points.from && el('roundTrip').checked!==Boolean(points.roundTrip)){
+      el('roundTrip').checked=Boolean(points.roundTrip);addressChanged();
+    }
+    for(const id of ['from','to'])if(points[id])selectPlace(id,points[id]);
     el('originDetails').open=true;
     Cockpit.reveal(el('originDetails'));
   },

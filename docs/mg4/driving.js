@@ -109,6 +109,11 @@ const Driving = (() => {
     const matched=p.status==='onroute' || p.status==='arrived';
     if (matched && Number.isFinite(p.currentSoc) && validFix(fix)) {
       lastGood={point:{lat:fix.coords.latitude,lon:fix.coords.longitude},soc:p.currentSoc,timestamp:fix.timestamp};
+      if(fromFix)Journey.progress(leg.id,lastGood.point,p.currentSoc,fix.timestamp);
+    }
+    if(fromFix && p.status==='arrived' && validFix(fix)){
+      if(leg.station)Journey.reachedCharger(leg.id);
+      else if(Journey.arrived(leg.id,p.currentSoc))return;
     }
     const turn=p.turn && {...p.turn,metres:p.turn.distanceM};
     const shortfall=matched && freshSoc()!==null && Number.isFinite(p.arrivalSoc) && p.arrivalSoc < leg.reserveSoc-1;
@@ -181,6 +186,9 @@ const Driving = (() => {
     document.addEventListener('visibilitychange',()=>{if(active && !document.hidden)tick();});
     window.mg4CarPlayStart = start;
     window.mg4CarPlayStop = id => { if(active && leg?.id===id) stop(); };
+    window.mg4CarPlayParked = id => Journey.reachedCharger(id);
+    window.mg4CarPlayArrive = data => Journey.arrived(data.id,data.soc);
+    window.mg4CarPlayProgress = data => Journey.progress(data.id,data,data.soc,data.timestamp);
     window.mg4CarPlayContinue = soc => Journey.continueCharging(soc);
     window.mg4CarPlayReroute = here => reroute(here,here?.soc);
   }

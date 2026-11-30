@@ -162,12 +162,15 @@ const DriveMap = (() => {
         if (caption) marker.bindTooltip(caption, {permanent:true,direction:'top',offset:[0,-10],className:'route-soc'});
       }
       const percent = soc => Number.isFinite(soc) && soc >= 0 && soc <= 100 ? Math.round(soc) + ' %' : '';
-      add(path[0], 'Start', 'start', percent(destination?.originSoc));
+      if(!destination?.turn || map.distance(path[0],coordinates(destination.position))>50)
+        add(path[0], 'Start', 'start', percent(destination?.originSoc));
       const last = path[path.length - 1];
+      const turn = coordinates(destination?.turn);
+      if(turn)add(turn,'Vendepunkt · '+destination.turn.label,'goal','Vendepunkt · '+percent(destination.turn.soc));
       const goal = coordinates(destination?.position);
       if (goal) {
         add(goal, destination.name || 'Reisemål', 'destination', percent(destination.arrivalSoc));
-        if (map.distance(goal, last) > 50) add(last,'Etappemål','goal');
+        if (map.distance(goal, last) > 50 && (!turn || map.distance(turn,last)>50)) add(last,'Etappemål','goal');
       } else add(last,'Etappemål','goal');
     }
     function setDestination(end) {

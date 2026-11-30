@@ -10,21 +10,22 @@
   <link rel="stylesheet" href="style.css?v=671fb23f28bd">
   <link rel="stylesheet" href="map.css?v=1719108f7d36">
   <script defer src="vendor/leaflet.js?v=db49d009c841"></script>
-  <script defer src="drive-map.js?v=3683b15f45f0"></script>
+  <script defer src="drive-map.js?v=b167a6c14b3f"></script>
   <script defer src="core.js?v=da4a27d4aa9c"></script>
   <script defer src="corridor.js?v=3f62ffd6335d"></script>
   <script defer src="hotels.js?v=b9f09ca18adc"></script>
   <script defer src="trip.js?v=91fb78d83228"></script>
   <script defer src="nav.js?v=9b0de4294f9e"></script>
   <script defer src="leg-status.js?v=d846d735c91c"></script>
-  <script defer src="journey.js?v=2a7ddf458f03"></script>
-  <script defer src="places.js?v=c4823f47be49"></script>
+  <script defer src="trip-memory.js?v=3e73c990fd15"></script>
+  <script defer src="journey.js?v=4846128b4957"></script>
+  <script defer src="places.js?v=84bdd805c15c"></script>
   <script defer src="cockpit.js?v=0dad4892da84"></script>
   <script defer src="guidance.js?v=13c0b230bc59"></script>
   <script defer src="drive-view.js?v=6c121bbb82b9"></script>
-  <script defer src="driving.js?v=9f4f08880c8a"></script>
+  <script defer src="driving.js?v=845ea2745df9"></script>
   <script defer src="route-options.js?v=1b85a4ed0ef6"></script>
-  <script defer src="app.js?v=8ecaf7c4be77"></script>
+  <script defer src="app.js?v=06fa22d1359b"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -217,6 +218,7 @@
             </fieldset>
           </div>
         </details>
+        <label class="check"><input type="checkbox" id="roundTrip"> Tur/retur til startstedet</label>
         <button id="submit" type="submit">Beregn rute<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
       </form>
       <p role="status" id="message"></p>
@@ -227,7 +229,7 @@
         <dl id="overviewMetrics"></dl>
       </section>
       <section id="result" class="result-block" hidden>
-        <h2>Hele ruten</h2><strong id="summary"></strong>
+        <h2 id="routeHeading">Hele ruten</h2><strong id="summary"></strong>
         <div id="routeOptions"></div>
         <div id="map"></div><div id="nav"></div>
         <button type="button" class="light" id="speedToggle">Vis GPS-fart på telefonen</button> <output id="speed"></output><div id="energy"></div>

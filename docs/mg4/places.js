@@ -12,25 +12,25 @@ const Places = (() => {
     return {lat, lon, label};
   }
 
-  function plan(from, to) {
+  function plan(from, to, roundTrip=false) {
     from = place(from);
     to = place(to);
-    return from && to ? {from, to} : null;
+    return from && to ? (roundTrip ? {from,to,roundTrip:true} : {from,to}) : null;
   }
 
-  function planned(from, to) {
-    lastPlan = plan(from, to);
+  function planned(from, to, roundTrip=false) {
+    lastPlan = plan(from, to, roundTrip);
     refreshPlans?.();
   }
 
   function read() {
     const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    const plans = Array.isArray(saved?.plans) ? saved.plans.map(p => plan(p?.from, p?.to)).filter(Boolean) : [];
+    const plans = Array.isArray(saved?.plans) ? saved.plans.map(p => plan(p?.from, p?.to, p?.roundTrip===true)).filter(Boolean) : [];
     return {home: place(saved?.home), plans};
   }
 
   function samePlan(left, right) {
-    return ['from', 'to'].every(id => left[id].lat === right[id].lat && left[id].lon === right[id].lon);
+    return Boolean(left.roundTrip)===Boolean(right.roundTrip) && ['from', 'to'].every(id => left[id].lat === right[id].lat && left[id].lon === right[id].lon);
   }
 
   function mount({usePlaces, currentPlace, position}) {
@@ -111,7 +111,7 @@ const Places = (() => {
       }
       if (!saved.plans.length) notice(lastPlan ? 'Ingen lagrede planer ennå.' : 'Beregn en rute for å lagre den her.');
       for (const p of saved.plans) {
-        const label = p.from.label + ' → ' + p.to.label;
+        const label = p.from.label + (p.roundTrip ? ' ⇄ ' : ' → ') + p.to.label;
         const row = text('div', '');
         row.className = 'places-item';
         const remove = button('Fjern', () => {
