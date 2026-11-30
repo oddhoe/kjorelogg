@@ -64,9 +64,10 @@ small { display: block; margin: .35rem 0; color: var(--muted); font-size: .78rem
 body:not(:has(#result:not([hidden]))) :is(.to-stops,.to-hotels) { display: none; }
 .vehicle-card { background: var(--card); border: 1px solid #3f5250; border-radius: 18px; padding: 12px 14px 0; }
 .vehicle-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.vehicle-head h2 { margin: 0; font-size: 1.26rem; font-weight: 680; letter-spacing: -.045em; line-height: 1.26; }
+.vehicle-choice { min-width: 0; }
+#vehicle { display: block; max-width: 100%; margin: 0; padding: 3px 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 1.18rem; font-weight: 680; letter-spacing: -.03em; }
+#vehicle option { background: var(--card); color: var(--ink); }
 .vehicle-head p { margin: 2px 0 0; color: #b9cdc6; font-size: .78rem; line-height: 1.4; }
-.vehicle-head p span { padding: 0 2px; color: #a6b9b2; }
 .icon-button { width: 35px; height: 35px; margin: -3px -4px 0 0; background: transparent; color: #e1eae4; border-radius: 50%; }
 .vehicle-level { position: relative; display: flex; align-items: flex-end; justify-content: space-between; min-height: 56px; }
 .soc-info { position: relative; z-index: 1; }

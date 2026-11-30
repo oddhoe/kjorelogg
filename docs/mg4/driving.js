@@ -7,26 +7,36 @@ const Driving = (() => {
   let availabilityCheck = 0, checking = false, version = 0;
   let previousFuture, previousStops, nativeStatus;
   let locationGeneration=0, interrupted=false;
-  const learning=ConsumptionLearning.create(()=>window.localStorage);
+  let vehicleId='mg4';
+  let learning=ConsumptionLearning.create(()=>window.localStorage,vehicleId);
   let learningSource=null,lastNativeSample=0;
   function breakLearning(source){
     if(!source || source===learningSource){learning.reset();learningSource=null;}
     if(source!=='phone')lastNativeSample=0;
   }
+  function selectVehicle(id){
+    const next=VehicleProfiles.get(id).id;
+    if(next===vehicleId)return;
+    breakLearning();
+    vehicleId=next;sample=null;
+    learning=ConsumptionLearning.create(()=>window.localStorage,vehicleId);
+  }
   function learn(source,point){
+    if(!VehicleProfiles.get(vehicleId).obdSupported)return;
     if(source==='phone' && lastNativeSample && point.now-lastNativeSample<20000)return;
     if(source==='car')lastNativeSample=point.now;
     if(learningSource!==source){learning.reset();learningSource=source;}
     learning.observe(point);
   }
   function native(payload) {
-    window.webkit?.messageHandlers?.mg4Drive?.postMessage(payload);
+    window.webkit?.messageHandlers?.mg4Drive?.postMessage({...payload,vehicleId});
   }
   function freshSoc() {
     const age = Date.now() - (sample?.timestamp ?? 0);
     return sample && age >= 0 && age <= 45000 ? sample.soc : null;
   }
   function setSoc(soc, source = 'obd') {
+    if(source==='obd' && !VehicleProfiles.get(vehicleId).obdSupported)return;
     if (!Number.isFinite(soc) || soc < 0 || soc > 100) {
       if (source==='manual') { breakLearning('phone'); sample=null; if(active) tick(); }
       return;
@@ -294,5 +304,5 @@ const Driving = (() => {
     native({type:'stations',showAll,stations});
   }
   function showVisitPause(name) { native({type:'visitPause',name}); }
-  return {consumptionCalibration:learning.calibration,mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,setKey:key=>native({type:'key',key})};
+  return {get vehicleId(){return vehicleId;},selectVehicle,consumptionCalibration:()=>learning.calibration(),mount,start,end,setLeg,setSoc,staleSoc,freshSoc,setStations,showVisitPause,setKey:key=>native({type:'key',key})};
 })();

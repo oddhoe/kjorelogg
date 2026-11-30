@@ -401,12 +401,12 @@ function hotelArticle({hotel,station,distance,onsite}){
 }
 const overviewEnergyModels=new WeakMap();
 function overviewModel(rows,opts){
-  const {useKWhPer100:base,automaticConsumption:automatic}=opts;
+  const {useKWhPer100:base,automaticConsumption:automatic,vehicleId}=opts;
   const factor=opts.calibration?.factor ?? 1;
   const cached=overviewEnergyModels.get(rows);
-  if(cached && cached.base===base && cached.automatic===automatic && cached.factor===factor)return cached.model;
-  const model=RouteEnergy.model(rows,base,{automatic,factor});
-  overviewEnergyModels.set(rows,{base,automatic,factor,model});
+  if(cached && cached.base===base && cached.automatic===automatic && cached.factor===factor && cached.vehicleId===vehicleId)return cached.model;
+  const model=RouteEnergy.model(rows,base,{automatic,factor,vehicleId});
+  overviewEnergyModels.set(rows,{base,automatic,factor,vehicleId,model});
   return model;
 }
 function updateEnergy(){
@@ -452,23 +452,87 @@ function render(){
     'Ingen hotelltreff med dokumentert lading eller registrert 11/22 kW-lader innen 1 km.';
 
 }
-const consumptionPrefs='mg4-ladeplan.consumption-v1';
+const vehicleSelectionKey='mg4-ladeplan.selected-vehicle.v1';
+const vehiclePreferences=new Map();
+const preferenceFields={automaticConsumption:'automatic',environment:'environment',use:'manual',
+  capacity:'capacity',soc:'soc',chargePower:'chargePower',arrivalSoc:'arrivalSoc',departureSoc:'departureSoc'};
+let vehicleProfile=VehicleProfiles.get('mg4');
+try{vehicleProfile=VehicleProfiles.get(localStorage.getItem(vehicleSelectionKey));}catch{}
+function prefsKey(id){
+  const key='mg4-ladeplan.consumption-v1';
+  return id==='mg4'?key:key+'.'+id;
+}
+function readVehiclePreferences(id){
+  if(!vehiclePreferences.has(id)){
+    let stored;
+    try{stored=JSON.parse(localStorage.getItem(prefsKey(id)));}catch{}
+    vehiclePreferences.set(id,stored && typeof stored==='object'?stored:{});
+  }
+  return vehiclePreferences.get(id);
+}
+function saveVehicleField(id){
+  const field=el(id);
+  const prefs=readVehiclePreferences(vehicleProfile.id);
+  if(field.type==='checkbox')prefs[preferenceFields[id]]=field.checked;
+  else if(!field.value)delete prefs[preferenceFields[id]];
+  else if(field.validity.valid)prefs[preferenceFields[id]]=field.valueAsNumber;
+  else return;
+  try{localStorage.setItem(prefsKey(vehicleProfile.id),JSON.stringify(prefs));}catch{}
+}
 function syncConsumptionFields(){
   const auto=el('automaticConsumption').checked;
   el('use').disabled=auto;el('manualUseLabel').hidden=auto;el('manualUseHelp').hidden=auto;
   el('autoUseHelp').hidden=!auto;
 }
-try{
-  const prefs=JSON.parse(localStorage.getItem(consumptionPrefs));
-  if(typeof prefs?.automatic==='boolean')el('automaticConsumption').checked=prefs.automatic;
-  if(typeof prefs?.environment==='boolean')el('environment').checked=prefs.environment;
-  if(Number.isFinite(prefs?.manual) && prefs.manual>=1 && prefs.manual<=60)el('use').value=prefs.manual;
-}catch{}
-syncConsumptionFields();
-for(const id of ['automaticConsumption','environment','use'])el(id).addEventListener('input',()=>{
+function batteryPrompt(){
+  return vehicleProfile.obdSupported?'Manuell batteriprosent':'Oppgi batteriprosenten fra ID. Buzz manuelt.';
+}
+function loadVehicle(profile){
+  vehicleProfile=profile;
+  const id=profile.id, prefs=readVehiclePreferences(id);
+  el('vehicle').value=id;
+  el('vehicleDetail').textContent=[profile.variant,profile.referenceLabel].filter(Boolean).join(' · ');
+  const image=el('vehicleImage');
+  image.hidden=false;image.onerror=()=>{image.hidden=true;};
+  image.src=id==='idbuzz'?'idbuzz-gtx.webp?v=665431b138e9':'mg4-silver.webp?v=05dfeb89f1bb';
+  el('autoUseHelp').textContent=profile.automaticHint;
+  el('obd').hidden=!profile.obdSupported;
+  el('battery').textContent=batteryPrompt();
+  el('automaticConsumption').checked=typeof prefs.automatic==='boolean'?prefs.automatic:true;
+  el('environment').checked=typeof prefs.environment==='boolean'?prefs.environment:true;
+  const defaults={capacity:profile.capacityKWh,use:profile.useKWhPer100,soc:'',chargePower:profile.chargePower,
+    arrivalSoc:el('arrivalSoc').defaultValue,departureSoc:el('departureSoc').defaultValue};
+  for(const [fieldId,fallback] of Object.entries(defaults)){
+    const field=el(fieldId),value=prefs[preferenceFields[fieldId]];
+    field.value=Number.isFinite(value) && value>=Number(field.min) && value<=Number(field.max)?value:fallback;
+  }
   syncConsumptionFields();
-  try{localStorage.setItem(consumptionPrefs,JSON.stringify({automatic:el('automaticConsumption').checked,
-    environment:el('environment').checked,manual:el('use').valueAsNumber}));}catch{}
+  TripMemory.selectVehicle(id);
+  window.webkit?.messageHandlers?.obd?.postMessage({type:'vehicle',vehicleId:id});
+  obdAvailable=false;
+  Driving.selectVehicle(id);
+  Driving.setKey(keyInput.value.trim());
+  Cockpit.updateSoc();
+  Journey.resume();
+  syncConsumptionFields();
+  el('arrivalSoc').dispatchEvent(new Event('change'));
+}
+el('vehicle').addEventListener('change',()=>{
+  const profile=VehicleProfiles.get(el('vehicle').value);
+  if(profile.id===vehicleProfile.id)return;
+  const hadTrip=Journey.hasTrip();
+  addressChanged();Journey.detach();stopWatch();
+  if(hadTrip){
+    for(const id of ['from','to']){el(id).value='';chosen.delete(id);showOptions(id,[]);}
+    Waypoints.restore([]);el('roundTrip').checked=false;
+  }
+  replanRevision=null;busy=false;el('submit').disabled=false;el('message').textContent='';
+  try{localStorage.setItem(vehicleSelectionKey,profile.id);}catch{}
+  loadVehicle(profile);
+});
+for(const id of Object.keys(preferenceFields))el(id).addEventListener('input',()=>{
+  saveVehicleField(id);
+  if(id==='automaticConsumption')syncConsumptionFields();
 });
 let replanRevision=null;
 for(const id of ['automaticConsumption','environment','operators','strict','ionityCard','soc','capacity','use','departureSoc','arrivalSoc','stopPreference','chargePower']) {
@@ -499,7 +563,7 @@ async function planRoute(selection=null){
   if(busy)return;
   if(!selection)RouteOptions.reset();
   const revision=++searchRevision, isCurrent=()=>revision===searchRevision;
-  busy=true;current=null;Cockpit.setOverview([]);Cockpit.setStations(null);Journey.detach();stopSpeed();
+  busy=revision;current=null;Cockpit.setOverview([]);Cockpit.setStations(null);Journey.detach();stopSpeed();
   el('result').hidden=true;el('submit').disabled=true;
   try{
     el('message').textContent='Sammenligner kjøreruter og ladestopp …';
@@ -554,20 +618,24 @@ async function planRoute(selection=null){
     el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
   }catch(e){if(isCurrent()){el('message').textContent=e.message;Cockpit.notice(e.message);}}
   finally{
-    busy=false;el('submit').disabled=false;
-    const restart=replanRevision===searchRevision;replanRevision=null;
-    if(restart && el('plan').checkValidity())planRoute();
+    if(busy===revision){
+      busy=false;el('submit').disabled=false;
+      const restart=replanRevision===searchRevision;replanRevision=null;
+      if(restart && el('plan').checkValidity())planRoute();
+    }
   }
 }
 el('roundTrip').addEventListener('change',addressChanged);
 el('plan').onsubmit=e=>{e.preventDefault();planRoute();};
 el('obd').onclick=()=>{
+  if(!vehicleProfile.obdSupported)return;
   if(window.webkit?.messageHandlers?.obd) window.webkit.messageHandlers.obd.postMessage('connect');
   else el('battery').textContent='Direkte Bluetooth krever iPhone-utgaven. Oppgi batteriprosent manuelt her.';
 };
 let obdAvailable=false;
-function freshObdSoc(){return Driving.freshSoc();}
+function freshObdSoc(){return vehicleProfile.obdSupported?Driving.freshSoc():null;}
 window.obdFrame=frame=>{
+  if(!vehicleProfile.obdSupported)return;
   const soc=Lade.parseSoc(frame);
   if(soc===null){el('battery').textContent='Ingen gyldig SOC i siste OBD-svar.';return;}
   el('soc').value=soc;Cockpit.updateSoc();obdAvailable=true;
@@ -575,6 +643,7 @@ window.obdFrame=frame=>{
   Driving.setSoc(soc);Journey.obdSample();updateEnergy();
 };
 window.obdStatus=message=>{
+  if(!vehicleProfile.obdSupported)return;
   el('battery').textContent=message;
   if(obdAvailable){Driving.staleSoc();obdAvailable=false;Journey.obdSample();}
 };
@@ -585,7 +654,7 @@ setInterval(()=>{
 },5000);
 function manualSoc(){
   obdAvailable=false;Driving.setSoc(el('soc').valueAsNumber,'manual');
-  el('battery').textContent='Manuell batteriprosent';
+  el('battery').textContent=batteryPrompt();
 }
 el('soc').addEventListener('input',manualSoc);
 Cockpit.mount({
@@ -622,6 +691,4 @@ RouteOptions.mount(el('routeOptions'),{
   }
 });
 Driving.mount();
-Driving.setKey(keyInput.value.trim());
-Journey.resume();
-syncConsumptionFields();
+loadVehicle(vehicleProfile);

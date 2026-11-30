@@ -11,7 +11,7 @@ const HotelSearch = (() => {
     position: {lat: 59.8821667, lon: 12.2863745}
   };
   const hotelParking = {
-    text: 'På hotellet oppgir Tesla tre destinasjonsladere med opptil 6 kW. Tilgang for MG4 og betalingsvilkår må bekreftes med hotellet.',
+    text: 'Tesla oppgir tre destinasjonsladere med opptil 6 kW på hotellet. Spør hotellet om tilgang for bilen din og om betalingsvilkårene.',
     source: 'https://www.tesla.com/no_NO/findus/location/charger/53239'
   };
 

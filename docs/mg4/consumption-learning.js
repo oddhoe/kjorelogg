@@ -1,10 +1,11 @@
-// Calibrate the MG4 model against continuous, route-matched driving with live
+// Calibrate a vehicle model against continuous, route-matched driving with live
 // battery readings. Only dimensionless calibration and aggregate distance persist.
 const ConsumptionLearning=(()=>{
-  const storageKey='mg4-ladeplan.consumption-learning.v1';
+  const legacyKey='mg4-ladeplan.consumption-learning.v1';
   const clamp=(n,low,high)=>Math.max(low,Math.min(high,n));
   const empty=()=>({factor:1,windows:0,kilometres:0});
-  function create(getStorage){
+  function create(getStorage,vehicleId='mg4'){
+    const storageKey=vehicleId==='mg4'?legacyKey:legacyKey+'.'+vehicleId;
     let totals=empty(),start=null,previous=null,stationary=null;
     try{
       const saved=JSON.parse(getStorage().getItem(storageKey));

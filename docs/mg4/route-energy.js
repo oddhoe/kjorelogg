@@ -1,5 +1,5 @@
 // Coarse terrain and hourly forecasts along the selected road, in driving order.
-const RouteEnergy=(()=>{
+const RouteEnergy=((profiles)=>{
   const cache=new Map();
   async function get(endpoint,params,ttl){
     const url='https://api.open-meteo.com/v1/'+endpoint+'?'+new URLSearchParams(params);
@@ -99,27 +99,26 @@ const RouteEnergy=(()=>{
     });
   }
 
-  // The two temperature-specific figures are the driver's OBD-based estimates.
-  // The two reported trip averages include sections with
-  // different terrain and changing temperatures, so they only set the fallback.
-  const atFreezing=17.8, atMinusEleven=22.8, winterAverage=(23.4+16.8)/2;
-  function automaticRate(temperature,factor=1){
-    const coldFraction=Number.isFinite(temperature)?Math.min(1,Math.max(0,-temperature/11)):null;
-    const rate=coldFraction===null?winterAverage:atFreezing+coldFraction*(atMinusEleven-atFreezing);
+  function automaticRate(temperature,factor=1,vehicleId='mg4'){
+    const profile=profiles.get(vehicleId);
+    const fraction=Number.isFinite(temperature)?
+      Math.min(1,Math.max(0,(profile.mildC-temperature)/(profile.mildC-profile.coldC))):null;
+    const rate=fraction===null?profile.fallbackRate:profile.mildRate+fraction*(profile.coldRate-profile.mildRate);
     return rate*(Number.isFinite(factor) && factor>0?factor:1);
   }
-  function model(rows,base,{automatic=false,factor=1}={}){
+  function model(rows,base,{automatic=false,factor=1,vehicleId='mg4'}={}){
+    const profile=profiles.get(vehicleId);
     factor=automatic && Number.isFinite(factor) && factor>0?factor:1;
     const curve=[{m:0,kwh:0}],temps=[];
     let up=0,down=0,terrain=false,drivingMetres=0,missingTemperatureMetres=0;
     let weatherComplete=true,terrainComplete=true;
     for(let i=1;i<rows.length;i++){
       const p=rows[i],m=p.m-rows[i-1].m;
-      const flat=m*(automatic?automaticRate(p.temp):base)/100000;
-      // Assumed loaded mass 1800 kg, 88% uphill efficiency, 60% effective regeneration.
+      const flat=m*(automatic?automaticRate(p.temp,1,vehicleId):base)/100000;
+      // Reference vehicle mass, 88% uphill efficiency, 60% effective regeneration.
       const dh=p.dh ?? 0;
       if(Number.isFinite(p.dh)){terrain=true;up+=Math.max(0,dh);down+=Math.max(0,-dh);}
-      const gravity=1800*9.81*dh/3600000*(dh>=0?1/.88:.60);
+      const gravity=profile.massKg*9.81*dh/3600000*(dh>=0?1/.88:.60);
       const temp=p.temp;
       // Temperature-specific rates already include cold-weather consumption.
       const hvac=!automatic && Number.isFinite(temp)?Math.min(4,Math.max(0,(15-temp)*.11,(temp-23)*.09))*p.hours:0;
@@ -149,7 +148,7 @@ const RouteEnergy=(()=>{
       return offsets.map(m=>[(m-a)*scale,(cumulative(m)-start)*scale]);
     }
     return {up,down,terrain,temps,portion,total:curve.at(-1).kwh,metres:curve.at(-1).m,cumulative,
-      automatic,factor,missingTemperatureMetres,weatherComplete:weatherComplete && drivingMetres>0,
+      automatic,factor,vehicleId:profile.id,missingTemperatureMetres,weatherComplete:weatherComplete && drivingMetres>0,
       terrainComplete:terrainComplete && drivingMetres>0};
   }
   function range(models,a,b){
@@ -162,10 +161,12 @@ const RouteEnergy=(()=>{
     const terrain=models.some(m=>m.terrain);
     const low=Math.round(Math.min(...temps)),high=Math.round(Math.max(...temps));
     const t=temps.length?(low===high?fmt(low):fmt(low)+' til '+fmt(high))+' °C':'Temperaturvarsel mangler';
-    const fallback=models.some(m=>m.automatic && m.missingTemperatureMetres>0)?
-      ' · Vinterreferanse '+winterAverage.toLocaleString('nb-NO')+' kWh/100 km på strekninger uten temperaturvarsel':'';
+    const missing=models.find(m=>m.automatic && m.missingTemperatureMetres>0);
+    const p=missing && profiles.get(missing.vehicleId);
+    const fallback=p?' · '+p.fallbackLabel+' '+p.fallbackRate.toLocaleString('nb-NO')+
+      ' kWh/100 km på strekninger uten temperaturvarsel':'';
     return t+' · '+(terrain?'ca. '+fmt(models.reduce((n,m)=>n+m.up,0))+' høydemeter opp / '+fmt(models.reduce((n,m)=>n+m.down,0))+' ned':'Høydedata mangler')+fallback;
   }
   return {load,model,range,label,automaticRate};
-})();
+})(typeof module!=='undefined'?require('./vehicle-profiles.js'):VehicleProfiles);
 if(typeof module!=='undefined')module.exports=RouteEnergy;

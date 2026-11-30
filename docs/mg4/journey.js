@@ -390,20 +390,21 @@ const Journey = (() => {
     return ['capacity','use','soc','departureSoc','arrivalSoc','chargePower'].map(el).find(input=>!input.validity.valid);
   }
   function modelOptions(trip){
-    return {automatic:trip.automaticConsumption===true,factor:trip.calibration?.factor ?? 1};
+    return {automatic:trip.automaticConsumption===true,factor:trip.calibration?.factor ?? 1,vehicleId:trip.vehicleId};
   }
   function refreshCalibration(trip){
     if(!trip.automaticConsumption)return;
     trip.calibration=Driving.consumptionCalibration();
-    trip.useKWhPer100=RouteEnergy.automaticRate(null,trip.calibration.factor);
+    trip.useKWhPer100=RouteEnergy.automaticRate(null,trip.calibration.factor,trip.vehicleId);
   }
   function settings(){
+    const vehicleId=VehicleProfiles.get(el('vehicle').value).id;
     const automaticConsumption=el('automaticConsumption').checked===true;
     const calibration=automaticConsumption?Driving.consumptionCalibration():null;
     return {
-      automaticConsumption,calibration,
+      vehicleId,automaticConsumption,calibration,
       useEnvironment:el('environment').checked===true,
-      soc:freshObdSoc() ?? el('soc').valueAsNumber,capacityKWh:el('capacity').valueAsNumber,useKWhPer100:automaticConsumption?RouteEnergy.automaticRate(null,calibration.factor):el('use').valueAsNumber,
+      soc:freshObdSoc() ?? el('soc').valueAsNumber,capacityKWh:el('capacity').valueAsNumber,useKWhPer100:automaticConsumption?RouteEnergy.automaticRate(null,calibration.factor,vehicleId):el('use').valueAsNumber,
       departureSoc:el('departureSoc').valueAsNumber,arrivalTarget:el('arrivalSoc').valueAsNumber,
       stopPreference:el('stopPreference').value,chargePower:el('chargePower').valueAsNumber,
       networks:[...el('operators').querySelectorAll('input:checked')].map(e=>e.value),
@@ -448,8 +449,9 @@ const Journey = (() => {
     if(state.useEnvironment && roads?.every(s=>s.energyModel))summary.environment=RouteEnergy.label(roads.map(s=>s.energyModel));
     if(state.automaticConsumption){
       const km=state.calibration?.kilometres || 0;
-      summary.consumptionBasis=km>0?'Automatisk · MG4-profil tilpasset med '+Math.round(km)+' km OBD-data':
-        'Automatisk · vinterprofil for din MG4';
+      const profile=VehicleProfiles.get(state.vehicleId);
+      summary.consumptionBasis='Automatisk · '+profile.automaticBasis;
+      if(profile.obdSupported && km>0)summary.consumptionBasis+=' tilpasset med '+Math.round(km)+' km OBD-data';
       if(!state.useEnvironment)summary.consumptionBasis+=' · uten vær og terreng';
     }
     const timeline=legs.map(l=>({station:l.station,target:l.visit,kind:l.station?'charge':l.boundary?.kind,arrivalSoc:l.arrivalSoc,chargeMinutes:l.chargeMinutes}));
@@ -457,7 +459,7 @@ const Journey = (() => {
     state.itinerary=stops.map(s=>stationKey(s.station));
     if(draft){draft=false;TripMemory.write(state,true);}else persist();
     snapshot={id:Date.now()+'-'+v+'-'+(++legSequence),replaces,turnaround:first.turnaround,visit:!first.station && first.boundary?.kind==='via',roadReason:first.segment.reason,timeline,route:first.road,activePoints:first.points,
-      origin,target,name,station:first.station,number:state.number,startSoc,
+      vehicleId:state.vehicleId,origin,target,name,station:first.station,number:state.number,startSoc,
       capacityKWh:state.capacityKWh,useKWhPer100:first.rate,learningFactor:first.learningFactor,energyCurve:first.energyCurve,arrivalSoc:first.arrivalSoc,
       energyRisk:legs.some(l=>l.underReserve),
       finalSoc,chargeMinutes:first.chargeMinutes,stops,futurePaths:rest.map(l=>l.points),destination:finalPlace(),
@@ -648,8 +650,11 @@ const Journey = (() => {
     if(!el('trip').contains(document.activeElement) && !el('trip').querySelector?.('.ontrip-visit[open]'))paint();
   }
   async function resume(){
-    state=TripMemory.read();
+    const restored=TripMemory.read();
+    if(restored && (restored.vehicleId ?? 'mg4')!==VehicleProfiles.get(el('vehicle').value).id){detach();return;}
+    state=restored;
     if(!state?.destination || !Array.isArray(state.stations) || !Array.isArray(state.networks)){detach();return;}
+    state.vehicleId??='mg4';
     if(state.automaticConsumption==null){
       state.automaticConsumption=el('automaticConsumption').checked===true;
       if(state.automaticConsumption && !state.hasDriven && !state.started && !state.parked && !state.pause){state.itinerary=null;state.leg=null;}
@@ -675,7 +680,7 @@ const Journey = (() => {
     }
     setRouteReference(state.reference || null);
     state.hasDriven??=Boolean(state.started);state.started=false;externalNavigator=false;
-    state.arrivalTarget??=reserve;state.chargePower??=75;state.stopPreference??='optimal';
+    state.arrivalTarget??=reserve;state.chargePower??=VehicleProfiles.get(state.vehicleId).chargePower;state.stopPreference??='optimal';
     displayEndpoints();
     for(const input of el('operators').querySelectorAll('input'))input.checked=state.networks.includes(input.value);
     el('strict').checked=state.strict;el('ionityCard').checked=state.ionity;
