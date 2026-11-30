@@ -7,6 +7,8 @@ const DriveView = (() => {
   const states = {
     waiting: 'Venter på GPS-posisjon.', poor: 'Unøyaktig GPS-posisjon.',
     stale: 'Venter på ny GPS-posisjon.', offroute: 'Bilen er utenfor den planlagte etappen.',
+    rerouting: 'Beregner ny kjørerute fra din posisjon …',
+    rerouteFailed: 'Fikk ikke hentet ny kjørerute. Prøver igjen automatisk.',
     arrived: 'Ved etappemålet.', onroute: ''
   };
   let latestPlan = null;

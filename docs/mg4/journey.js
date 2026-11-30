@@ -2,6 +2,7 @@
 const Journey = (() => {
   let draft=false, checkpointSavedAt=0, roads=null;
   let state=null, revision=0, live=null, snapshot=null, preparing=false;
+  let plannedLegs=[], legSequence=0;
   let obdTimer, lastPlanAt=0, externalNavigator=false;
   const reserve=10;
   const stationIndexVersion=3;
@@ -10,7 +11,7 @@ const Journey = (() => {
     if(state && !draft)TripMemory.write(state);
   }
   function clearRoute(){
-    live=null;snapshot=null;
+    live=null;snapshot=null;plannedLegs=[];
     Cockpit.setPlan([],[]);Cockpit.setLeg([]);
     Driving.setLeg(null);DriveView.summary(null);
   }
@@ -30,7 +31,7 @@ const Journey = (() => {
     if(!snapshot || snapshot.id!==id || !Number.isFinite(timestamp) || !validSoc(soc)
         || !Number.isFinite(position?.lat) || !Number.isFinite(position?.lon)
         || (state.checkpoint?.timestamp ?? 0)>=timestamp)return;
-    state.checkpoint={position:{lat:position.lat,lon:position.lon},soc,timestamp};
+    state.detour=null;state.checkpoint={position:{lat:position.lat,lon:position.lon},soc,timestamp};
     if(Date.now()-checkpointSavedAt>=10000){persist();checkpointSavedAt=Date.now();}
   }
   function displayEndpoints(){
@@ -80,7 +81,7 @@ const Journey = (() => {
     const index=state.nextPoint+(skipsBoundary?1:0);
     const schedule=[...RoadPlan.targets(state)], next=schedule[index];
     if(!next)throw Error('Denne turen er ved siste reisemål.');
-    const here=state.checkpoint?.position || state.origin;
+    const here=state.checkpoint?.position || state.detour?.position || state.origin;
     if(Lade.distance(place,next.to)<10 || Lade.distance(place,paused?(state.pause?.boundary.to || state.parked.position):here)<10)
       throw Error('Besøksstoppet ligger på samme sted som et nabostopp.');
     const key='ekstra-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
@@ -93,7 +94,8 @@ const Journey = (() => {
     if(!leg || preparing)return false;
     // Only use a position with a battery estimate for that position. A driver returning
     // from another navigator may be far from the last location the planner observed.
-    let origin=here, soc=state.checkpoint?.soc ?? state.soc;
+    let origin=here, soc=state.detour ? state.detour.soc : state.checkpoint?.soc ?? state.soc;
+    if(!validSoc(freshObdSoc() ?? soc))throw Error('Oppgi dagens batterinivå i ruteplanleggeren for å planlegge besøket.');
     if(!state.checkpoint && externalNavigator){
       origin=await position();
       if(state!==prior || leg!==snapshot)return false;
@@ -104,7 +106,7 @@ const Journey = (() => {
     delete segmentRefs[next.key];delete segmentReasons[next.key];
     const candidate={...state,schedule,segmentRefs,segmentReasons,reference:null,relocated:true,started:false,
       origin:{...origin,label:state.checkpoint?'Sist kjente posisjon':origin.label || 'Min posisjon'},
-      soc:freshObdSoc() ?? soc,checkpoint:null,leg:null,itinerary:null,needsRoute:true};
+      soc:freshObdSoc() ?? soc,checkpoint:null,detour:null,leg:null,itinerary:null,needsRoute:true};
     const previousRoads=roads;
     Driving.end();stopWatch();externalNavigator=false;clearOverview();
     state=candidate;draft=true;roads=null;
@@ -134,13 +136,13 @@ const Journey = (() => {
     const box=panel('Fremme ved '+boundary.to.label);
     Driving.showVisitPause?.(boundary.to.label);
     const field=document.createElement('input');field.type='number';field.required=true;field.min=0;field.max=100;field.step='any';
-    field.value=freshObdSoc() ?? +soc.toFixed(1);
+    field.value=freshObdSoc() ?? (validSoc(soc)?+soc.toFixed(1):'');
     const label=node('label',turn?'Batteri før retur (%)':'Batteri etter besøket (%)');label.append(field);
     const following=remainingTargets()[1]?.to || finalPlace();
     box.append(node('p',(turn?'Retur til ':'Videre til ')+following.label),label,button(turn?'Start returen':'Fortsett etter besøket',()=>{
       const level=freshObdSoc() ?? field.valueAsNumber;
       if(!validSoc(level)){field.focus();field.reportValidity();return;}
-      leaveBoundary(boundary);state.origin=boundary.to;state.number++;state.pause=null;
+      leaveBoundary(boundary);state.detour=null;state.origin=boundary.to;state.number++;state.pause=null;
       state.soc=level;state.itinerary=null;state.checkpoint=null;state.needsRoute=true;
       state.stations=[];state.reference=null;setRouteReference(null);displayEndpoints();
       el('soc').value=+level.toFixed(1);Cockpit.updateSoc();persist();prepare(true);
@@ -181,7 +183,8 @@ const Journey = (() => {
     const {station,target,name,arrivalSoc,activePoints}=snapshot;
     const direction=isOutbound()?'Utreise':state.phase==='back'?'Retur':'Etappe';
     const box=panel(direction+' '+state.number+' · '+name);
-    box.append(node('p',(station?'Neste ladestopp':snapshot.turnaround?'Vendepunkt':snapshot.visit?'Neste besøksstopp':'Reisemål')+' · '+Math.round(state.leg.metres/1000)+' km · anslått '+Math.round(arrivalSoc)+' % ved ankomst.'));
+    box.append(node('p',(station?'Neste ladestopp':snapshot.turnaround?'Vendepunkt':snapshot.visit?'Neste besøksstopp':'Reisemål')+' · '+Math.round(state.leg.metres/1000)+' km · '+(validSoc(arrivalSoc)?'anslått '+Math.round(arrivalSoc)+' % ved ankomst.':'batterinivå ved ankomst er ukjent.')));
+    if(snapshot.energyRisk)box.append(node('p','Omkjøringen gir for lite batteri til det planlagte lademålet. Ladeplanen må beregnes på nytt.'));
     if(snapshot.roadReason)box.append(node('p',snapshot.roadReason));
     if(station){
       box.append(node('p',statusText(live) || 'Ledighet må oppdateres.'));
@@ -229,8 +232,8 @@ const Journey = (() => {
       for(const row of snapshot.timeline){
         const title=row.station?Lade.stationName(row.station):row.target.label;
         const kind=row.station?'Ladestopp':row.kind==='turn'?'Vendepunkt':row.kind==='via'?'Besøk':'Mål';
-        list.append(node('li',kind+' · '+title+' · '+Math.round(row.arrivalSoc)+' % ved ankomst'+
-          (row.station?' · ca. '+Math.ceil(row.chargeMinutes)+' min lading':'')));
+        list.append(node('li',kind+' · '+title+(validSoc(row.arrivalSoc)?' · '+Math.round(row.arrivalSoc)+' % ved ankomst':'')+
+          (row.station && Number.isFinite(row.chargeMinutes)?' · ca. '+Math.ceil(row.chargeMinutes)+' min lading':'')));
       }
       future.append(list,node('small','Ledighet sjekkes når hver etappe velges.'));box.append(future);
     }
@@ -277,6 +280,28 @@ const Journey = (() => {
     if(!state)return;
     state.started=false;persist();if(snapshot)paint();
   }
+  async function rerouteLeg(here,soc,id,stillWanted=()=>true){
+    const prior=snapshot, v=revision;
+    if(!prior || prior.id!==id || !plannedLegs.length || !Number.isFinite(here?.lat) ||
+        !Number.isFinite(here.lon) || Math.abs(here.lat)>85.05 || Math.abs(here.lon)>180)return false;
+    const origin={lat:here.lat,lon:here.lon,label:'Min posisjon'};
+    let reference=state.reference;
+    try{RouteOptions.via(reference,origin,prior.target);}catch{reference=null;}
+    const road=await route(origin,prior.target,true,reference);
+    if(snapshot!==prior || v!==revision || !stillWanted())return false;
+    const startSoc=validSoc(soc)?soc:null;
+    const [first,...rest]=plannedLegs;
+    // Update road guidance even while energy is unknown or a longer detour needs new charging stops.
+    // activate exposes under-reserve legs so Driving can request a full energy plan separately.
+    const {legs}=describe([{...first,road},...rest],startSoc,false);
+    if(legs[0].metres<=0 || !legs[0].points.some(p=>
+      p.latitude!==legs[0].points[0].latitude || p.longitude!==legs[0].points[0].longitude))
+      throw Error('Rutetjenesten returnerte en tom kjørerute.');
+    state.checkpoint=null;
+    state.detour={position:origin,soc:startSoc,target:{lat:prior.target.lat,lon:prior.target.lon}};
+    activate(legs,v,origin,startSoc,id);
+    return true;
+  }
   async function rerouteFrom(here,soc){
     if(!state || !Number.isFinite(here?.lat) || !Number.isFinite(here?.lon))return false;
     if(!Number.isFinite(soc)||soc<0||soc>100){Cockpit.notice('Oppgi aktuell batteriprosent før ny beregning.');return false;}
@@ -284,7 +309,7 @@ const Journey = (() => {
       try{RouteOptions.via(state.reference,here,remainingTargets()[0].to);}
       catch{clearReference();Cockpit.notice('Veivalget er beregnet på nytt fra din posisjon.');}
     }
-    stopWatch();state.checkpoint=null;state.parked=null;state.relocated=true;state.origin={lat:here.lat,lon:here.lon,label:'Min posisjon'};state.soc=soc;
+    stopWatch();state.checkpoint=null;state.detour=null;state.parked=null;state.relocated=true;state.origin={lat:here.lat,lon:here.lon,label:'Min posisjon'};state.soc=soc;
     state.needsRoute=true;state.leg=null;state.itinerary=null;persist();return prepare(true);
   }
   async function continueCharging(soc){
@@ -292,7 +317,7 @@ const Journey = (() => {
     if(!station || preparing)return false;
     const measured=freshObdSoc(), departure=measured ?? soc;
     if(!Number.isFinite(departure)||departure<=reserve||departure>100){Cockpit.notice('Oppgi faktisk ladenivå over etappereserven på 10 %.');return false;}
-    stopWatch();state.checkpoint=null;state.parked=null;state.visited.push(stationKey(station));
+    stopWatch();state.checkpoint=null;state.detour=null;state.parked=null;state.visited.push(stationKey(station));
     const boundary=state.leg?.boundary;
     if(boundary && boundary.kind!=='final')leaveBoundary(boundary);
     state.origin={...station.position,label:Lade.stationName(station)};state.soc=departure;
@@ -313,50 +338,54 @@ const Journey = (() => {
       avoid:Object.fromEntries(avoidFields.map(key=>[key,el(key).checked]))
     };
   }
-  function describe(routes){
-    let startSoc=state.soc;
+  function describe(routes,startSoc=state.soc,checkReserve=true){
     const legs=[];
     for(const {station,road,turnaround,edge,visit,boundary,segment} of routes){
       const metres=road.summary.lengthInMeters,seconds=road.summary.travelTimeInSeconds;
       const points=road.legs.flatMap(l=>l.points);
-      if(!Number.isFinite(metres)||metres<0||!Number.isFinite(seconds)||seconds<0||points.length<2)throw Error('Rutetjenesten returnerte en ufullstendig etappe.');
-      const energyKwh=metres*state.useKWhPer100/100000,arrivalSoc=startSoc-energyKwh/state.capacityKWh*100;
+      if(!Number.isFinite(metres)||metres<0||!Number.isFinite(seconds)||seconds<0||points.length<2 ||
+          points.some(p=>!Number.isFinite(p?.latitude)||!Number.isFinite(p.longitude)||Math.abs(p.latitude)>85.05||Math.abs(p.longitude)>180))throw Error('Rutetjenesten returnerte en ufullstendig etappe.');
+      const energyKwh=metres*state.useKWhPer100/100000,remaining=validSoc(startSoc)?startSoc-energyKwh/state.capacityKWh*100:null;
       const required=boundary?.kind==='final'?state.arrivalTarget:station?reserve:0;
-      if(arrivalSoc<required-1e-7)return {blocked:edge};
-      const departureSoc=station?Math.max(arrivalSoc,state.departureSoc):arrivalSoc;
-      const chargeMinutes=(departureSoc-arrivalSoc)*state.capacityKWh/100/Trip.chargingPower(station,state.chargePower)*60;
-      legs.push({station,turnaround,visit,boundary,segment,road,points,metres,seconds,energyKwh,arrivalSoc,departureSoc,chargeMinutes});
+      const underReserve=remaining!==null && remaining<required-1e-7;
+      if(checkReserve && (remaining===null || underReserve))return {blocked:edge};
+      const arrivalSoc=remaining===null?null:Math.max(0,remaining);
+      const departureSoc=station?Math.max(arrivalSoc ?? 0,state.departureSoc):arrivalSoc;
+      const chargeMinutes=!station?0:arrivalSoc===null?null:(departureSoc-arrivalSoc)*state.capacityKWh/100/Trip.chargingPower(station,state.chargePower)*60;
+      legs.push({station,turnaround,visit,boundary,segment,road,points,metres,seconds,energyKwh,arrivalSoc,departureSoc,chargeMinutes,underReserve});
       startSoc=departureSoc;
     }
     return {legs};
   }
-  function activate(legs,v){
+  function activate(legs,v,origin=state.origin,startSoc=state.soc,replaces=null){
+    plannedLegs=legs;
     const [first,...rest]=legs;
     const target=first.station?.position || first.visit;
     const name=first.station?Lade.stationName(first.station):target.label;
     const stops=legs.filter(l=>l.station).map(({station,chargeMinutes,arrivalSoc,departureSoc})=>({station,chargeMinutes,arrivalSoc,departureSoc}));
     const sum=field=>legs.reduce((n,l)=>n+l[field],0);
-    const driveSeconds=sum('seconds'),chargeSeconds=sum('chargeMinutes')*60;
+    const driveSeconds=sum('seconds'),chargeSeconds=legs.every(l=>Number.isFinite(l.chargeMinutes))?sum('chargeMinutes')*60:null;
     const finalSoc=legs.at(-1).arrivalSoc;
     const ferries=legs.map(l=>Trip.ferrySeconds(l.road));
     const ferrySeconds=ferries.every(Number.isFinite)?ferries.reduce((a,b)=>a+b,0):null;
     const hasTolls=legs.some(l=>l.road.sections?.some(s=>s.sectionType==='TOLL_ROAD'));
-    const chargeKwh=stops.reduce((kwh,s)=>kwh+(s.departureSoc-s.arrivalSoc)*state.capacityKWh/100,0);
+    const chargeKwh=chargeSeconds===null?null:stops.reduce((kwh,s)=>kwh+(s.departureSoc-s.arrivalSoc)*state.capacityKWh/100,0);
     const summary={hasTolls,chargeKwh,metres:sum('metres'),driveSeconds,chargeSeconds,ferrySeconds,energyKwh:sum('energyKwh'),
-      stopCount:stops.length,arrivalSoc:finalSoc,totalSeconds:driveSeconds+chargeSeconds,finalName:isOutbound()?'Tur/retur via '+state.destination.label:finalPlace().label};
+      stopCount:stops.length,arrivalSoc:finalSoc,totalSeconds:chargeSeconds===null?null:driveSeconds+chargeSeconds,finalName:isOutbound()?'Tur/retur via '+state.destination.label:finalPlace().label};
     const timeline=legs.map(l=>({station:l.station,target:l.visit,kind:l.boundary?.kind,arrivalSoc:l.arrivalSoc,chargeMinutes:l.chargeMinutes}));
     state.leg={station:first.station,metres:first.metres,arrival:first.arrivalSoc,boundary:first.boundary};
     state.itinerary=stops.map(s=>stationKey(s.station));
     if(draft){draft=false;TripMemory.write(state,true);}else persist();
-    snapshot={id:Date.now()+'-'+v,turnaround:first.turnaround,visit:first.boundary?.kind==='via',roadReason:first.segment.reason,timeline,route:first.road,activePoints:first.points,
-      origin:state.origin,target,name,station:first.station,number:state.number,startSoc:state.soc,
+    snapshot={id:Date.now()+'-'+v+'-'+(++legSequence),replaces,turnaround:first.turnaround,visit:first.boundary?.kind==='via',roadReason:first.segment.reason,timeline,route:first.road,activePoints:first.points,
+      origin,target,name,station:first.station,number:state.number,startSoc,
       capacityKWh:state.capacityKWh,useKWhPer100:state.useKWhPer100,arrivalSoc:first.arrivalSoc,
+      energyRisk:legs.some(l=>l.underReserve),
       finalSoc,chargeMinutes:first.chargeMinutes,stops,futurePaths:rest.map(l=>l.points),destination:finalPlace(),
       reserveSoc:first.station?reserve:first.boundary?.kind==='final'?state.arrivalTarget:0,arrivalTarget:state.arrivalTarget,summary};
     Cockpit.setPlan(snapshot.futurePaths,stops,{position:finalPlace(),arrivalSoc:finalSoc,name:finalPlace().label,
       turn:isOutbound()?{...state.destination,soc:legs.find(l=>l.turnaround)?.arrivalSoc}:null,
       visits:timeline.filter(row=>row.kind==='via').map(row=>({...row.target,soc:row.arrivalSoc})),
-      origin:state.origin,originSoc:state.soc});Cockpit.setLeg(first.points);
+      origin,originSoc:startSoc});Cockpit.setLeg(first.points);
     publishStatus();paint();DriveView.summary(summary);Cockpit.showTrip();
     if(externalNavigator && first.station)watch(first.station,false);
   }
@@ -531,12 +560,19 @@ const Journey = (() => {
     persist();if(state.pause){showPause();return;}
     if(state.parked){showParked();return;}
     if(!el('key').value.trim()){retry('Legg inn TomTom-nøkkelen for å gjenoppta turen.');return;}
-    return prepare(Boolean(state.needsRoute) || state.stationIndexVersion!==stationIndexVersion,Boolean(state.leg));
+    const detour=state.detour;
+    const ready=await prepare(Boolean(state.needsRoute) || state.stationIndexVersion!==stationIndexVersion,Boolean(state.leg));
+    if(ready && detour && state?.detour===detour && snapshot &&
+        snapshot.target.lat===detour.target?.lat && snapshot.target.lon===detour.target?.lon){
+      try{await rerouteLeg(detour.position,detour.soc,snapshot.id);}
+      catch{Cockpit.notice('Kunne ikke hente forrige omkjøring. Ruten oppdateres fra GPS under kjøring.');}
+    }
+    return ready;
   }
   window.addEventListener('pagehide',()=>{if(state?.checkpoint)persist();});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden && state?.checkpoint)persist();
     if(!document.hidden && snapshot?.station && !LegStatus.fresh(live))refresh();
   });
-  return {settings,begin,reconfigure,reconfigureStored,reset,detach,resume,progress,arrived,reachedCharger,arrivalStatus,startDriving,pauseDriving,rerouteFrom,continueCharging,obdSample,current:()=>snapshot,reference:()=>state?.reference || null,clearReference};
+  return {settings,begin,reconfigure,reconfigureStored,reset,detach,resume,progress,arrived,reachedCharger,arrivalStatus,startDriving,pauseDriving,rerouteLeg,rerouteFrom,continueCharging,obdSample,current:()=>snapshot,reference:()=>state?.reference || null,clearReference};
 })();

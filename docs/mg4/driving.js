@@ -2,7 +2,8 @@
 const Driving = (() => {
   let leg = null, tracker = null, fix = null, sample = null, progress = null;
   let active = false, pendingStart = null, watchId = null, clock = null, positionError = '';
-  let rerouting = false, riskSince = null, lastReroute = null, lastGood = null;
+  let pendingRoute=null, retryFailed=false, riskSince=null, lastRiskFix=null, lastReroute=null, lastEnergyRoute=null, lastGood=null;
+  let riskType=null;
   let availabilityCheck = 0, checking = false, version = 0;
   let previousFuture, previousStops, nativeStatus;
   function native(payload) {
@@ -32,7 +33,7 @@ const Driving = (() => {
   }
   function syncNative() {
     native({
-      type:'route', id:leg.id, name:leg.name, isChargeStop:Boolean(leg.station),
+      type:'route', id:leg.id, replaces:leg.replaces || '', name:leg.name, isChargeStop:Boolean(leg.station),
       targetKind:targetKind(), isWaypoint:Boolean(leg.visit || leg.turnaround),
       active:leg.route.legs.flatMap(l => l.points), future:leg.futurePaths || [],
       stops:(leg.stops || []).map(p => ({...p.station.position, name:p.station.poi.name})),
@@ -48,7 +49,7 @@ const Driving = (() => {
     if (!next) {
       version++; leg=null; tracker=null; lastGood=null; progress=null;
       previousFuture=null; previousStops=null; nativeStatus=null;
-      riskSince=null; checking=false; availabilityCheck=0;
+      resetRisk(); retryFailed=false; checking=false; availabilityCheck=0;
       native({type:'clear'});
       if (active) {
         Cockpit.setDriving(false);
@@ -63,7 +64,7 @@ const Driving = (() => {
     leg = next;
     if (changed) {
       version++; tracker = Guidance.create(leg.route);
-      lastGood=null; riskSince=null; progress=null; availabilityCheck=0; checking=false;
+      lastGood=null; resetRisk(); retryFailed=false; progress=null; availabilityCheck=0; checking=false;
     }
     if (sync) {
       syncNative(); previousFuture=next.futurePaths; previousStops=next.stops;
@@ -84,16 +85,36 @@ const Driving = (() => {
     }
     return null;
   }
-  async function reroute(here, soc) {
-    if (!leg || rerouting || !Number.isFinite(soc) || soc<0 || soc>100 ||
-        !Number.isFinite(here?.lat) || !Number.isFinite(here?.lon)) return false;
-    rerouting=true; lastReroute=Date.now(); riskSince=null;
-    try { return await Journey.rerouteFrom(here,soc); }
-    finally { rerouting=false; }
+  function resetRisk(){
+    riskType=null; riskSince=null; lastRiskFix=null;
   }
-  function requestReroute() {
-    if (!validFix(fix) || rerouteSoc() === null) return;
-    return reroute({lat:fix.coords.latitude,lon:fix.coords.longitude},rerouteSoc());
+  function reroute(here,soc,offroute,id=leg?.id,fromCar=false){
+    if(!active || !leg || leg.id!==id || !Number.isFinite(here?.lat) || !Number.isFinite(here?.lon) ||
+        (!offroute && !Number.isFinite(soc)))return false;
+    if(pendingRoute?.id===id)return pendingRoute.promise;
+    const request={id,offroute,fromCar};
+    pendingRoute=request; retryFailed=false; resetRisk();
+    if(offroute)lastReroute=Date.now();else lastEnergyRoute=Date.now();
+    // Keep showing the existing leg while TomTom calculates; discard a late result after
+    // stopping, changing legs, or returning to the original road during the request.
+    const wanted=()=>active && pendingRoute===request && leg?.id===id &&
+      (fromCar || progress?.status==='offroute');
+    request.promise=(async()=>{
+      try{
+        return offroute ? await Journey.rerouteLeg(here,soc,id,wanted) : await Journey.rerouteFrom(here,soc);
+      }catch{
+        if(wanted())retryFailed=true;
+        return false;
+      }finally{
+        if(pendingRoute===request){pendingRoute=null;tick();}
+      }
+    })();
+    tick();
+    return request.promise;
+  }
+  function requestReroute(){
+    if(!validFix(fix))return false;
+    return reroute({lat:fix.coords.latitude,lon:fix.coords.longitude},rerouteSoc(),progress?.status==='offroute');
   }
   function validFix(p) {
     return Guidance.fixStatus(p,Date.now()) === 'onroute';
@@ -114,6 +135,7 @@ const Driving = (() => {
       useKWhPer100:leg.useKWhPer100,now});
     progress=p;
     const matched=p.status==='onroute' || p.status==='arrived';
+    if(fromFix && matched && pendingRoute?.id===leg.id && pendingRoute.offroute && !pendingRoute.fromCar)pendingRoute=null;
     if (matched && Number.isFinite(p.currentSoc) && validFix(fix)) {
       lastGood={point:{lat:fix.coords.latitude,lon:fix.coords.longitude},soc:p.currentSoc,timestamp:fix.timestamp};
       if(fromFix)Journey.progress(leg.id,lastGood.point,p.currentSoc,fix.timestamp);
@@ -123,22 +145,29 @@ const Driving = (() => {
       else if(Journey.arrived(leg.id,p.currentSoc))return;
     }
     const turn=p.turn && {...p.turn,metres:p.turn.distanceM};
-    const shortfall=matched && freshSoc()!==null && Number.isFinite(p.arrivalSoc) && p.arrivalSoc < leg.reserveSoc-1;
+    const shortfall=matched && (leg.energyRisk || (freshSoc()!==null && Number.isFinite(p.arrivalSoc) && p.arrivalSoc < leg.reserveSoc-1));
     const unavailable=matched && leg.availability && leg.availability.state!=='available' && p.remainingS<=300;
-    const needsRoute=unavailable || p.status==='offroute' || shortfall;
-    const canReroute=needsRoute && validFix(fix) && rerouteSoc()!==null;
+    const offroute=p.status==='offroute';
+    const reason=offroute?'offroute':unavailable || shortfall?'energy':null;
+    const canReroute=!!reason && validFix(fix) && (offroute || rerouteSoc()!==null);
+    if(matched)retryFailed=false;
+    const status=offroute && pendingRoute?.id===leg.id ? 'rerouting' :
+      offroute && retryFailed ? 'rerouteFailed' : p.status;
     DriveView.update({targetName:leg.name,targetKind:targetKind(),remainingMetres:p.remainingM,
       remainingSeconds:p.remainingS,etaMs:p.etaMs,currentSoc:p.currentSoc,socSource:p.source,
       arrivalSoc:p.arrivalSoc,reserveSoc:leg.reserveSoc,speedKmh:p.speedKmh,speedLimitKmh:p.speedLimitKmh,
-      turn,status:positionError || p.status,canReroute,shortfallKWh:p.shortfallKWh,
+      turn,status:positionError || status,canReroute:canReroute && !pendingRoute,shortfallKWh:p.shortfallKWh,
       canContinue:p.status==='arrived' && !!leg.station,liveDeparture:freshSoc()!==null,availabilityText:leg.availabilityText || ''});
     if (matched && Number.isFinite(p.remainingS) && p.remainingS<=300) checkArrival();
-    if (!canReroute) riskSince=null;
-    // Require successive reliable fixes before changing the plan, and limit retries.
-    if (fromFix && canReroute) {
-      if (riskSince===null) riskSince=fix.timestamp;
-      else if (fix.timestamp-riskSince>=15000 && (lastReroute===null || now-lastReroute>=90000)) requestReroute();
+    if(!canReroute || pendingRoute){resetRisk();return;}
+    if(!fromFix)return;
+    if(reason!==riskType || lastRiskFix===null || fix.timestamp-lastRiskFix>15000){
+      riskType=reason; riskSince=fix.timestamp;
     }
+    lastRiskFix=fix.timestamp;
+    const confirmationMs=offroute?8000:15000, retryMs=offroute?20000:90000;
+    const lastAttempt=offroute?lastReroute:lastEnergyRoute;
+    if(fix.timestamp-riskSince>=confirmationMs && (lastAttempt===null || now-lastAttempt>=retryMs))requestReroute();
   }
   function cancelLocation() {
     if (watchId!==null) navigator.geolocation?.clearWatch(watchId);
@@ -149,12 +178,12 @@ const Driving = (() => {
     clock=setInterval(tick,2000);
     if (!navigator.geolocation) {positionError='GPS er utilgjengelig.';return;}
     watchId=navigator.geolocation.watchPosition(p=>{
-      if (!active || !leg) return;
+      if (!active || !leg || (fix && p.timestamp<=fix.timestamp)) return;
       fix=p; positionError='';
       if (validFix(p)) Cockpit.setPosition({lat:p.coords.latitude,lon:p.coords.longitude,heading:p.coords.heading});
       tick(true);
     },error=>{
-      fix=null; riskSince=null;
+      fix=null; resetRisk();
       positionError=error.code===1?'Gi stedstilgang for å følge ruten.':'Venter på GPS-posisjon.';
       tick();
     },{enableHighAccuracy:true,maximumAge:0,timeout:12000});
@@ -166,14 +195,14 @@ const Driving = (() => {
     if (!leg) return false;
     pendingStart=(async()=>{
       if (!await Journey.startDriving() || !leg || leg.id!==id) return false;
-      active=true; positionError=''; lastReroute=null;
+      active=true; positionError=''; lastReroute=null; lastEnergyRoute=null;
       stopSpeed(); stopWatch(); DriveView.show(true); Cockpit.setDriving(true);
       beginLocation(); tick(); return true;
     })();
     try {return await pendingStart;} finally {pendingStart=null;}
   }
   function end() {
-    active=false;fix=null;progress=null;lastGood=null;riskSince=null;lastReroute=null;
+    active=false;fix=null;progress=null;lastGood=null;resetRisk();lastReroute=null;lastEnergyRoute=null;pendingRoute=null;retryFailed=false;
     cancelLocation();DriveView.show(false);Cockpit.setDriving(false);
   }
   function stop() {
@@ -197,7 +226,13 @@ const Driving = (() => {
     window.mg4CarPlayArrive = data => Journey.arrived(data.id,data.soc);
     window.mg4CarPlayProgress = data => Journey.progress(data.id,data,data.soc,data.timestamp);
     window.mg4CarPlayContinue = soc => Journey.continueCharging(soc);
-    window.mg4CarPlayReroute = here => reroute(here,here?.soc);
+    window.mg4CarPlayBackOnRoute = id => {
+      if(pendingRoute?.id===id && pendingRoute.fromCar && pendingRoute.offroute)pendingRoute=null;
+    };
+    window.mg4CarPlayReroute = here => {
+      if(!here || (here.timestamp!=null && (Date.now()-here.timestamp>15000 || here.timestamp>Date.now()+1000)))return false;
+      return reroute(here,here.soc ?? freshSoc(),here.reason==='offroute',here.id ?? leg?.id,true);
+    };
   }
   function setStations(corridor, showAll) {
     if(!window.webkit?.messageHandlers?.mg4Drive)return;
