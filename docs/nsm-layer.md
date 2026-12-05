@@ -1,32 +1,57 @@
 # NSM-kartlaget: datakvalitet, status og lokal reservekopi
 
-Endringen er laget lokalt på grunnlag av commit
+NSM-forbedringen tar utgangspunkt i commit
 `e448d6e67fb47436a15771acc996a0e143ffb146` fra 2. desember 2026.
-Den omfatter kartfanen i `docs/index.html`. Den publiserer ingenting og
-endrer ikke fremdriftsregistreringer, GPS-logging eller vegnett.
+Den omfatter innlasting, lokal reservekopi og status for NSM-laget i
+kartfanen i `docs/index.html`. Beskrivelsen omfatter også rettingen av
+statuspanelet etter brukerens iPhone-bilder.
 
 ## Hva brukeren ser
 
-Et fast statusfelt over kartet viser innlasting, manglende data, ukjent
-aktualitet, gammel kildekontroll, bruk av lokal kopi og manglende
-geometrier i kilden. Meldingen forsvinner ikke etter noen sekunder.
-Feil uten brukbare data får `role="alert"`; øvrig status bruker
-`role="status"`. Sonebetegnelser settes med `textContent`.
+Et kompakt statusmerke ligger øverst til høyre over kartet. Panelet er
+et vanlig HTML-`details`-element som er lukket ved første visning.
+Bare den korte `summary`-raden vises når panelet er lukket. Merket er
+absolutt posisjonert, slik at kartet beholder hele høyden i kartfanen.
+Åpnet informasjon ligger over kartet og kan lukkes med samme rad eller
+en egen lukkeknapp.
 
-«Prøv igjen» leser **appens medfølgende sonefil** på nytt. Knappen
-kontrollerer ikke NSMs nettjeneste. «Åpne NSMs kart» gir tilgang til
-det offisielle kartet. Datoer og forklaring ligger i «Datoer og datakilde».
+Den korte statusen viser fortsatt manglende data, ukjent aktualitet,
+gammel kildekontroll og faktisk innlastingsfeil med tekst og farge.
+Den synlige statusetiketten bruker `role="alert"` ved feil uten brukbare
+data og `role="status"` ved øvrig status, med tilhørende live-varsling.
+Sonebetegnelser settes med `textContent`.
 
-Data som ble kontrollert 5. desember 2026 gir følgende varsel:
+Panelet åpnes ikke automatisk ved statusendring, heller ikke ved en ny
+feil. En feil forblir synlig i den korte raden. Retry og minuttimer
+beholder brukerens åpne/lukk-valg. Forklaring, datoer og lenken «Åpne
+NSMs kart» er tilgjengelige når brukeren åpner panelet.
 
-> NSM-soner: ufullstendig kildegrunnlag
->
-> 157 soner kan vises. 40 kildeoppføringer mangler geometri.
+«Prøv igjen» vises ved en faktisk innlastings-, tegnings- eller
+lagringsfeil, eller når brukbare data mangler. Knappen leser
+**appens medfølgende sonefil** på nytt og forsøker eventuell lagring.
+Den kontrollerer ikke NSMs nettjeneste. Kjent manglende geometri,
+ukjent eller gammel kontrolldato, normal offline-bruk og en eldre
+tilgjengelig fil gir derfor ikke i seg selv en retry-knapp.
+
+Den kontrollerte kopien fra 5. desember 2026 inneholder 157 tegnbare
+soner. De 40 kildeoppføringene uten geometri omtales som kildeinformasjon
+i den åpne delen, med nivå `info` når dette er eneste merknad. De gir
+ingen stor permanent advarsel eller «Prøv igjen»-knapp.
 
 De 40 oppføringene er **ikke dokumentasjon for 40 ulike manglende områder**.
 Kildene inneholder gjentatte referanser og noen poster uten navn.
 Oppføringene kan ikke tegnes uten geometri. Kartlaget brukes ikke til
 å erklære områder som frie eller til å avgjøre tillatelser.
+
+### Hvorfor statuspanelet ble rettet
+
+Den forrige visningen viste kildebegrensningen som en stor advarsel
+selv når dataene var korrekt lastet. Brukerens iPhone-bilder viste at
+også den lukkede datodelen etterlot en høy overskrift, forklaring og
+handlingsrekke over kartet. «Prøv igjen» leste den samme filen, og
+kunne derfor ikke rette de 40 null-geometriene i kilden. Rettelsen
+samler hele meldingen i et kompakt, åpne/lukkbart panel og knytter
+retry til feil som et nytt forsøk faktisk kan påvirke.
 
 ## Datoer og påminnelsesgrense
 
@@ -93,9 +118,10 @@ En sen respons til et fjernet kart ignoreres. Nett-/offline-skifte under
 innlasting samles til én etterfølgende oppdatering.
 
 Statusalder kontrolleres hvert minutt uten automatisk nedlasting hvert
-minutt. Endret varselhøyde og åpning/lukking av datadetaljer utløser
-Leaflets størrelseskontroll. Timer, knapp og eksterne hendelseslyttere
-ryddes ved kartets `unload`.
+minutt. Statusmerket viser en ny aldersadvarsel også når panelet er
+lukket. Kartcontainerens høyde endres ikke når informasjonen åpnes
+eller lukkes. Timer, knapper og eksterne hendelseslyttere ryddes ved
+kartets `unload`.
 
 ## Kildekontroll 5. desember 2026
 
@@ -175,13 +201,24 @@ zoomveksling, kartfjerning, sene svar og tilgjengelig varseltekst.
 Vedlikeholdskontrollen har egne tester av feil, avkorting, kildeendringer
 og atomisk metadataoppdatering.
 
-Resultat 5. desember 2026: **90 NSM-tester bestått**, **216 Node-tester
-totalt bestått** (de 90 inngår i de 216) og **21 Python-tester bestått**.
-Ingen feil, avbrudd eller hoppede tester. Før endringen besto repoets
-126 eksisterende Node-tester.
+**Historisk testgrunnlag fra første NSM-forbedring, før rettingen av
+statuspanelet:** 5. desember 2026 besto 90 NSM-tester, 216 Node-tester
+totalt (de 90 inngår i de 216) og 21 Python-tester. Ingen feil, avbrudd
+eller hoppede tester. Før NSM-forbedringen besto repoets 126 eksisterende
+Node-tester. Disse tallene er ikke et nytt testresultat for det kompakte
+panelet.
 
-**IKKE TESTET visuelt i en kjørende nettleser eller fysisk iPhone.**
-Playwright var tilgjengelig, men nettleserbinæren manglet. Forsøk på å
-laste den ned ble avvist med HTTP 403. DOM-/Leaflet-stubbene verifiserer
-logikk og API-kall, ikke faktisk mobilplassering, lesbarhet eller
-Safari/WKWebView-lagring. Dette er en gjenstående kontroll før publisering.
+Kontrollen av det kompakte panelet omfatter standard lukket tilstand,
+synlig korttekst for reelle feil og gammel/ukjent aktualitet, riktig
+tilgjengelighet av retry, bevart åpne/lukk-valg ved oppdatering og
+opprydding av lukkeknapp og hendelseslyttere. Etter rettingen besto
+**104 NSM-tester og 230 Node-tester totalt** (de 104 inngår i de 230),
+med null feil, avbrudd eller hoppede tester. Alle tidligere loader-,
+cache-, dato- og valideringstester er beholdt.
+
+**Fysisk iPhone/Safari/WKWebView er ikke testet med den nye visningen.**
+Brukerens iPhone-bilder dokumenterte problemet i den forrige visningen.
+Den lokale automatiserte layoutkontrollen kunne ikke kjøres: Playwright
+var tilgjengelig, men nettleserbinæren manglet, og nedlastingsforsøket
+ble avvist med HTTP 403. DOM-/Leaflet-stubbene verifiserer logikk og
+API-kall, ikke faktisk mobilplassering eller Safari/WKWebView-lagring.

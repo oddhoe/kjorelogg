@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
 const {createAppContext} = require('./app-vm.cjs');
 
 const SOURCE = 'https://dronesoner.no/data/forbud_nsm_sensor.geojson';
@@ -195,13 +197,36 @@ test('NSM malformed retrieval or edit metadata cannot appear verified even with 
   }
 });
 
-test('NSM source geometry omissions are carried into the visible status', () => {
+test('NSM known source geometry omissions remain available as information without suggesting a useless retry', () => {
   const subject = app();
   const data = zones({sourceMissingGeometryCount: 3});
   assert.equal(subject.freshness(data).missingGeometryCount, 3);
   const status = subject.status({data, origin: 'file', savedAt: NOW, storageWarning: null, warning: null});
-  assert.equal(status.level, 'warning');
+  assert.equal(status.level, 'info');
+  assert.equal(status.canRetry, false);
   assert.match([status.title, status.message, status.details].join(' '), /3/);
+});
+
+test('NSM offers retry only for failures that another read or render can address', async t => {
+  const subject = app();
+  const normal = {data: zones(), origin: 'file', savedAt: NOW, warning: null, storageWarning: false};
+  const cases = [
+    ['loaded', normal, {}, false],
+    ['source geometry omissions', {...normal, data: zones({sourceMissingGeometryCount: 40})}, {}, false],
+    ['unknown freshness', {...normal, data: zones({sourceCheckedAt: undefined})}, {}, false],
+    ['stale copy', {...normal, data: zones({sourceCheckedAt: '2026-11-20T12:00:00Z', retrieved: '2026-11-20'})}, {}, false],
+    ['offline copy', {...normal, origin: 'cache', warning: 'offline'}, {}, false],
+    ['older available file', {...normal, origin: 'cache', warning: 'older-file'}, {}, false],
+    ['failed new load', {...normal, origin: 'cache', warning: 'load-failed'}, {}, true],
+    ['storage failure', {...normal, storageWarning: true}, {}, true],
+    ['render failure', normal, {error: new Error('Simulated rendering failure')}, true],
+    ['missing data', null, {error: new Error('Simulated loading failure')}, true]
+  ];
+  for (const [name, result, options, canRetry] of cases) await t.test(name, () => {
+    const status = subject.status(result, options);
+    assert.equal(status.canRetry, canRetry);
+    assert.ok(status.label, 'the compact indicator must always describe the current state');
+  });
 });
 
 test('NSM file success uses revalidation and persists original source metadata in its versioned cache', async () => {
@@ -459,8 +484,12 @@ function eventTarget() {
 function mapApp(options = {}) {
   const elements = new Map();
   const makeElement = () => ({...eventTarget(), dataset: {}, style: {}, attributes: {}, textContent: '',
+    open: false, hidden: false, focusCalls: 0,
+    focus() {this.focusCalls++;},
+    getAttribute(name) {return this.attributes[name] ?? null;},
     setAttribute(name, value) {this.attributes[name] = String(value);}});
-  for (const id of ['nsm-status', 'nsm-status-title', 'nsm-status-message', 'nsm-status-details', 'nsm-status-more', 'nsm-retry']) {
+  for (const id of ['nsm-status', 'nsm-status-toggle', 'nsm-status-label', 'nsm-status-title',
+    'nsm-status-message', 'nsm-status-details', 'nsm-close', 'nsm-retry']) {
     elements.set(id, makeElement());
   }
   const generic = makeElement();
@@ -529,26 +558,83 @@ function mapApp(options = {}) {
     add: options => subject.context.addNsmZones(target, options)};
 }
 
-test('NSM missing-data failure appears as a persistent accessible map alert and retry recovers it', async () => {
+test('NSM missing data has an accessible compact alert and successful retry visibly resolves the failure', async () => {
   const subject = mapApp({fetch: async () => response(null, 503)});
   const pending = subject.add();
   assert.equal(subject.elements.get('nsm-status').dataset.level, 'info');
   assert.equal(subject.elements.get('nsm-retry').disabled, true);
   assert.equal(await pending, null);
   const box = subject.elements.get('nsm-status');
+  const label = subject.elements.get('nsm-status-label');
+  const retry = subject.elements.get('nsm-retry');
   assert.equal(box.dataset.level, 'error');
-  assert.equal(box.attributes.role, 'alert');
-  assert.equal(box.attributes['aria-live'], 'assertive');
+  assert.equal(box.open, false, 'a new error must not force the details panel open');
+  assert.equal(box.attributes.role, undefined, 'native details semantics must remain intact');
+  assert.equal(label.attributes.role, 'alert');
+  assert.equal(label.attributes['aria-live'], 'assertive');
+  assert.match(label.textContent, /NSM.*mangl/i);
   assert.match(subject.elements.get('nsm-status-title').textContent, /NSM/);
   assert.match(subject.elements.get('nsm-status-message').textContent, /ikke.*fritt/);
-  assert.equal(subject.elements.get('nsm-retry').disabled, false);
-  subject.context.fetch = async () => response();
-  subject.elements.get('nsm-retry').onclick();
+  assert.equal(retry.disabled, false);
+  assert.equal(retry.hidden, false);
+  const recovery = deferred();
+  subject.context.fetch = () => recovery.promise;
+  retry.onclick();
+  assert.equal(retry.hidden, false, 'an active retry must remain visible');
+  assert.equal(retry.disabled, true);
+  assert.match(retry.textContent, /Prøver igjen/);
+  assert.equal(box.dataset.level, 'error', 'the error must remain explicit until recovery succeeds');
+  recovery.resolve(response());
   await subject.state().pending;
   assert.equal(box.dataset.level, 'info');
-  assert.equal(box.attributes.role, 'status');
+  assert.equal(box.open, false);
+  assert.equal(label.attributes.role, 'status');
+  assert.match(label.textContent, /NSM.*1 son/);
+  assert.doesNotMatch(label.textContent, /mangl|feil/i);
+  assert.equal(subject.state().error, null);
+  assert.equal(retry.hidden, true);
   assert.equal(subject.target.layers.size, 1);
   assert.equal(subject.target.credits.length, 1);
+});
+
+test('NSM uses one initially closed native details panel positioned over the map', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../docs/index.html'), 'utf8');
+  const panel = html.match(/<details\b([^>]*\bid="nsm-status"[^>]*)>([\s\S]*?)<\/details>/);
+  assert.ok(panel, 'the whole NSM notice must be a native details panel');
+  assert.doesNotMatch(panel[1], /(?:^|\s)open(?:\s|=|$)/);
+  assert.doesNotMatch(panel[1], /\brole=/, 'native details must not be replaced by alert semantics');
+  assert.match(panel[2], /<summary\b[^>]*\bid="nsm-status-toggle"[^>]*>[\s\S]*?id="nsm-status-label"[\s\S]*?<\/summary>/);
+  for (const id of ['nsm-status-title', 'nsm-status-message', 'nsm-status-details', 'nsm-retry', 'nsm-close']) {
+    assert.ok(panel[2].includes('id="' + id + '"'), id + ' must collapse with the full panel');
+  }
+  assert.doesNotMatch(panel[2], /<details\b/, 'a nested dates-only expander must not leave the full warning permanently visible');
+  const style = [...html.matchAll(/(?:#nsm-status|\.nsm-status)\s*\{([^}]+)\}/g)].map(match => match[1]).join(';');
+  assert.match(style, /position\s*:\s*absolute/);
+  assert.match(style, /\btop\s*:/);
+  assert.match(style, /\bright\s*:/);
+});
+
+test('NSM normal source limitations start compact and show full source context when the user opens the panel', async () => {
+  const data = zones({features: Array.from({length: 157}, () => clone(zones().features[0])),
+    sourceMissingGeometryCount: 40, sourceRecordCount: 197});
+  const subject = mapApp({fetch: async () => response(data)});
+  await subject.add();
+  const box = subject.elements.get('nsm-status');
+  const summary = subject.elements.get('nsm-status-toggle');
+  assert.equal(box.open, false);
+  assert.equal(box.dataset.level, 'info');
+  assert.equal(subject.elements.get('nsm-status-label').textContent, 'NSM · 157 soner ⓘ');
+  assert.equal(subject.elements.get('nsm-retry').hidden, true);
+  box.open = true;
+  box.emit('toggle');
+  assert.equal(summary.attributes['aria-expanded'], 'true');
+  assert.match(subject.elements.get('nsm-status-message').textContent, /40/);
+  const details = subject.elements.get('nsm-status-details').textContent;
+  assert.match(details, /dronesoner\.no/);
+  assert.match(details, /2026/);
+  assert.match(details, /2024/);
+  assert.match(details, /hentet|kopi/i);
+  assert.match(details, /kontroll/i);
 });
 
 test('NSM repeated refreshes preserve one overlay, zoom handler and source attribution', async () => {
@@ -596,6 +682,7 @@ test('NSM online/offline changes during loading queue one refresh and finish wit
     assert.equal(subject.elements.get('nsm-status').dataset.level, initialOffline ? 'info' : 'warning');
     assert.equal(/Frakoblet/.test(subject.elements.get('nsm-status-message').textContent), !initialOffline);
     assert.equal(subject.elements.get('nsm-retry').disabled, false);
+    assert.equal(subject.elements.get('nsm-retry').hidden, true, 'a mode change alone is not an actionable retry failure');
     assert.equal(subject.target.count('zoomend'), 1);
     assert.equal(subject.window.count('online'), subject.existingListeners.online + 1);
     assert.equal(subject.window.count('offline'), subject.existingListeners.offline + 1);
@@ -631,6 +718,7 @@ test('NSM keeps already drawn zones visible while a replacement is loading or ca
   await subject.settle();
   assert.equal(subject.target.hasLayer(previous), true);
   assert.equal(subject.elements.get('nsm-retry').disabled, true);
+  assert.equal(subject.elements.get('nsm-retry').hidden, true, 'a healthy background refresh must not expose a retry button');
   subject.control.failGeoJSON = true;
   deferredResponse.resolve(response(zones({sourceCheckedAt: '2026-12-05T11:00:00Z'})));
   assert.equal(await pending, null);
@@ -638,6 +726,7 @@ test('NSM keeps already drawn zones visible while a replacement is loading or ca
   assert.equal(subject.target.layers.size, 1);
   assert.equal(subject.elements.get('nsm-status').dataset.level, 'warning');
   assert.equal(subject.elements.get('nsm-retry').disabled, false);
+  assert.equal(subject.elements.get('nsm-retry').hidden, false, 'a real rendering failure must offer retry');
 });
 
 test('NSM status reevaluates aging data while the map stays open', async () => {
@@ -648,6 +737,9 @@ test('NSM status reevaluates aging data while the map stays open', async () => {
   await subject.advance(60_000);
   assert.equal(subject.elements.get('nsm-status').dataset.level, 'warning');
   assert.match(subject.elements.get('nsm-status-title').textContent, /utdater/);
+  assert.match(subject.elements.get('nsm-status-label').textContent, /utdater/i);
+  assert.equal(subject.elements.get('nsm-status').open, false);
+  assert.equal(subject.elements.get('nsm-retry').hidden, true);
   assert.equal(subject.calls.length, 1, 'age display should not cause automatic minute-by-minute downloads');
 });
 
@@ -661,10 +753,11 @@ test('NSM map removal releases refresh listeners, timers and the retry callback'
   assert.equal(subject.document.count('visibilitychange'), subject.existingListeners.visibility);
   assert.equal(subject.timers.size, 0);
   assert.equal(subject.elements.get('nsm-retry').onclick, null);
+  assert.equal(subject.elements.get('nsm-close').onclick, null);
   assert.equal(subject.state(), undefined);
 });
 
-test('NSM status and details changes resize the map, and removal releases the details callback', async () => {
+test('NSM full-panel toggles resize the map, close restores focus, and removal releases the callbacks', async () => {
   const subject = mapApp();
   const pending = subject.add();
   const loadingInvalidations = subject.target.invalidations.length;
@@ -675,18 +768,58 @@ test('NSM status and details changes resize the map, and removal releases the de
   subject.context.updateNsmStatus(subject.target, subject.state());
   assert.equal(subject.target.invalidations.length, loadedInvalidations, 'unchanged periodic status must not resize unnecessarily');
 
-  const more = subject.elements.get('nsm-status-more');
-  assert.equal(more.count('toggle'), 1);
-  more.open = true;
-  more.emit('toggle');
+  const box = subject.elements.get('nsm-status');
+  const summary = subject.elements.get('nsm-status-toggle');
+  const close = subject.elements.get('nsm-close');
+  assert.equal(box.count('toggle'), 1);
+  box.open = true;
+  box.emit('toggle');
+  assert.equal(summary.attributes['aria-expanded'], 'true');
   assert.equal(subject.target.invalidations.length, loadedInvalidations + 1);
-  more.open = false;
-  more.emit('toggle');
-  assert.equal(subject.target.invalidations.length, loadedInvalidations + 2);
+  close.onclick();
+  assert.equal(box.open, false);
+  assert.equal(summary.focusCalls, 1);
+  box.emit('toggle');
+  assert.equal(summary.attributes['aria-expanded'], 'false');
+  assert.ok(subject.target.invalidations.length >= loadedInvalidations + 2);
+  const finalInvalidations = subject.target.invalidations.length;
   subject.target.remove();
-  assert.equal(more.count('toggle'), 0);
-  more.emit('toggle');
-  assert.equal(subject.target.invalidations.length, loadedInvalidations + 2, 'removed maps must not receive details resize callbacks');
+  assert.equal(box.count('toggle'), 0);
+  assert.equal(close.onclick, null);
+  box.emit('toggle');
+  assert.equal(subject.target.invalidations.length, finalInvalidations, 'removed maps must not receive details resize callbacks');
+});
+
+test('NSM preserves the user panel choice across periodic status updates, new failures and retry', async () => {
+  const subject = mapApp();
+  await subject.add();
+  const box = subject.elements.get('nsm-status');
+  const close = subject.elements.get('nsm-close');
+  box.open = true;
+  box.emit('toggle');
+  await subject.advance(60_000);
+  assert.equal(box.open, true);
+  await subject.add({force: true});
+  assert.equal(box.open, true, 'successful background refresh must not close a panel the user opened');
+  close.onclick();
+  box.emit('toggle');
+  subject.context.fetch = async () => response(null, 503);
+  await subject.add({force: true});
+  assert.equal(box.open, false, 'a new failure must use the compact alert without opening the panel');
+  assert.equal(box.dataset.level, 'warning');
+  assert.equal(subject.elements.get('nsm-retry').hidden, false);
+  await subject.advance(60_000);
+  assert.equal(box.open, false);
+  await subject.add({force: true});
+  assert.equal(box.open, false, 'the same failure must not undo dismissal on a later refresh');
+  box.open = true;
+  box.emit('toggle');
+  subject.context.fetch = async () => response();
+  subject.elements.get('nsm-retry').onclick();
+  await subject.state().pending;
+  assert.equal(box.open, true, 'a deliberate retry must preserve the open panel');
+  assert.equal(box.dataset.level, 'info');
+  assert.equal(subject.elements.get('nsm-retry').hidden, true);
 });
 
 test('NSM late loading response cannot add layers or credits after the target map has been removed', async () => {
