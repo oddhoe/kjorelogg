@@ -1,0 +1,715 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const vm = require('node:vm');
+const {createAppContext} = require('./app-vm.cjs');
+
+const SOURCE = 'https://dronesoner.no/data/forbud_nsm_sensor.geojson';
+const CACHE_KEY = '__nsm_zones_v1';
+const NOW = Date.parse('2026-12-05T12:00:00Z');
+const DAY = 24 * 60 * 60 * 1000;
+const clone = value => JSON.parse(JSON.stringify(value));
+
+function zones(overrides = {}) {
+  return {
+    type: 'FeatureCollection', source: SOURCE,
+    retrieved: '2026-12-04', sourceCheckedAt: '2026-12-04T12:00:00Z',
+    sourceDataLastEditedAt: '2024-11-01T10:00:00Z', sourceMissingGeometryCount: 0,
+    features: [{type: 'Feature', properties: {navn: 'Syntetisk testsone'},
+      geometry: {type: 'Polygon', coordinates: [
+        [[7, 62], [7.01, 62], [7.01, 62.01], [7, 62.01], [7, 62]]
+      ]}}],
+    ...overrides
+  };
+}
+
+function response(data = zones(), status = 200) {
+  return {ok: status >= 200 && status < 300, status,
+    headers: {get: () => null}, json: async () => clone(data)};
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {resolve = yes; reject = no;});
+  return {promise, resolve, reject};
+}
+
+// Exercise the actual inline application. Only external I/O and time are replaced.
+function app(options = {}) {
+  const clock = {time: NOW};
+  const timers = new Map();
+  const cache = new Map();
+  const calls = [], writes = [], warnings = [];
+  let timerId = 0;
+  if (options.cached) cache.set(CACHE_KEY, clone(options.cached));
+  const state = {
+    fetch: options.fetch || (async () => response()),
+    read: options.read || (async key => clone(cache.get(key) ?? null)),
+    write: options.write || (async (key, value) => {cache.set(key, clone(value)); return true;})
+  };
+  const setTimer = (fn, delay = 0, interval = false, args = []) => {
+    const id = ++timerId;
+    timers.set(id, {fn, due: clock.time + Math.max(0, Number(delay) || 0), delay, interval, args});
+    return id;
+  };
+  const context = createAppContext({
+    AbortController, queueMicrotask,
+    indexedDB: options.noStorage ? undefined : {},
+    navigator: {onLine: options.online !== false},
+    Date: class extends Date {
+      constructor(...args) {super(...(args.length ? args : [clock.time]));}
+      static now() {return clock.time;}
+    },
+    console: {log() {}, error() {}, warn(...args) {warnings.push(args);}},
+    fetch: (...args) => {calls.push(args); return state.fetch(...args);},
+    setTimeout: (fn, delay, ...args) => setTimer(fn, delay, false, args),
+    clearTimeout: id => timers.delete(id),
+    setInterval: (fn, delay, ...args) => setTimer(fn, delay, true, args),
+    clearInterval: id => timers.delete(id),
+    ...options.globals
+  });
+  context.idbGetAppData = key => state.read(key);
+  context.idbSetAppData = (key, value) => {
+    writes.push({key, value: clone(value)});
+    return state.write(key, value);
+  };
+  const evaluate = source => vm.runInContext(source, context);
+  if (options.offline) evaluate('offlineMode = true');
+  async function settle() {for (let i = 0; i < 25; i++) await Promise.resolve();}
+  async function advance(ms) {
+    await settle();
+    const target = clock.time + ms;
+    let iterations = 0;
+    while (true) {
+      const next = [...timers].filter(([, timer]) => timer.due <= target)
+        .sort((a, b) => a[1].due - b[1].due)[0];
+      if (!next) break;
+      assert.ok(++iterations < 100, 'fake timer loop did not settle');
+      const [id, timer] = next;
+      timers.delete(id);
+      clock.time = timer.due;
+      if (timer.interval) timers.set(id, {...timer, due: clock.time + timer.delay});
+      timer.fn(...timer.args);
+      await settle();
+    }
+    clock.time = target;
+    await settle();
+  }
+  return {context, evaluate, clock, timers, cache, calls, writes, warnings, state, settle, advance,
+    load: options => context.loadNsmZones(options),
+    validate: data => context.validateNsmZones(data),
+    freshness: data => context.getNsmFreshness(data, clock.time),
+    status: (result, options) => context.getNsmStatus(result, options, clock.time)};
+}
+
+function cacheRecord(data = zones(), savedAt = NOW - 1000) {
+  return {schema: 1, data, savedAt};
+}
+
+test('NSM accepts complete Polygon/MultiPolygon data and missing optional properties', () => {
+  const subject = app();
+  const data = zones();
+  data.features.push({...clone(data.features[0]), properties: null,
+    geometry: {type: 'MultiPolygon', coordinates: [clone(data.features[0].geometry.coordinates)]}});
+  delete data.features[0].properties;
+  assert.equal(subject.validate(data), data);
+});
+
+test('NSM rejects incomplete collections and invalid geometry instead of reporting an empty map as loaded', async t => {
+  const cases = [
+    ['null collection', () => null],
+    ['wrong collection type', () => zones({type: 'Feature'})],
+    ['missing features', () => {const data = zones(); delete data.features; return data;}],
+    ['empty features', () => zones({features: []})],
+    ['foreign source', () => zones({source: 'https://example.invalid/unrelated.geojson'})],
+    ['null feature', () => zones({features: [null]})],
+    ['wrong feature type', () => {const data = zones(); data.features[0].type = 'Unknown'; return data;}],
+    ['null geometry', () => {const data = zones(); data.features[0].geometry = null; return data;}],
+    ['line instead of zone', () => {const data = zones(); data.features[0].geometry = {type: 'LineString', coordinates: [[7, 62], [8, 63]]}; return data;}],
+    ['empty polygon', () => {const data = zones(); data.features[0].geometry.coordinates = []; return data;}],
+    ['empty multipolygon', () => {const data = zones(); data.features[0].geometry = {type: 'MultiPolygon', coordinates: []}; return data;}],
+    ['short ring', () => {const data = zones(); data.features[0].geometry.coordinates = [[[7, 62], [8, 63], [7, 62]]]; return data;}],
+    ['unclosed ring', () => {const data = zones(); data.features[0].geometry.coordinates[0][4] = [7.02, 62]; return data;}],
+    ['longitude out of range', () => {const data = zones(); data.features[0].geometry.coordinates[0][1] = [181, 62]; return data;}],
+    ['latitude out of range', () => {const data = zones(); data.features[0].geometry.coordinates[0][1] = [7, 91]; return data;}],
+    ['nonfinite coordinate', () => {const data = zones(); data.features[0].geometry.coordinates[0][1] = [NaN, 62]; return data;}],
+    ['string coordinate', () => {const data = zones(); data.features[0].geometry.coordinates[0][1] = ['7', 62]; return data;}],
+    ['one corrupt zone among valid ones', () => {const data = zones(); data.features.push({type: 'Feature', properties: {}, geometry: null}); return data;}]
+  ];
+  const subject = app();
+  for (const [name, build] of cases) await t.test(name, () => assert.throws(() => subject.validate(build())));
+});
+
+test('NSM freshness distinguishes source check, retrieval and technical source edit dates', () => {
+  const subject = app();
+  const fresh = subject.freshness(zones());
+  assert.equal(fresh.checkedAt, Date.parse('2026-12-04T12:00:00Z'));
+  assert.equal(fresh.retrievedAt, Date.parse('2026-12-04T00:00:00Z'));
+  assert.equal(fresh.sourceEditedAt, Date.parse('2024-11-01T10:00:00Z'));
+  assert.equal(fresh.stale, false, 'old edit date alone must not make a recently checked source stale');
+  assert.equal(fresh.unknown, false);
+  const legacy = zones({sourceCheckedAt: undefined});
+  assert.equal(subject.freshness(legacy).unknown, true, 'a retrieval date does not prove a source check');
+  assert.equal(subject.freshness(legacy).stale, false);
+  const editOnly = zones({sourceCheckedAt: undefined, retrieved: undefined,
+    sourceDataLastEditedAt: '2026-12-05T11:00:00Z'});
+  assert.equal(subject.freshness(editOnly).unknown, true);
+  assert.equal(subject.freshness(editOnly).checkedAt, null);
+});
+
+test('NSM staleness changes at seven days and never resets when a cached copy is saved again', () => {
+  const subject = app();
+  const checked = new Date(NOW - 7 * DAY).toISOString();
+  const data = zones({sourceCheckedAt: checked, retrieved: '2026-12-05'});
+  subject.clock.time = NOW - 1;
+  assert.equal(subject.freshness(data).stale, false);
+  subject.clock.time = NOW;
+  assert.equal(subject.freshness(data).stale, true);
+  assert.equal(subject.status({data, origin: 'cache', savedAt: NOW, warning: 'load-failed', storageWarning: null}).level, 'warning');
+  const retrievalOnly = zones({sourceCheckedAt: undefined,
+    retrieved: new Date(NOW - 8 * DAY).toISOString()});
+  assert.equal(subject.freshness(retrievalOnly).stale, true);
+});
+
+test('NSM reports unknown source freshness for missing, invalid and future control dates', async t => {
+  const subject = app();
+  const dates = [undefined, null, '', 'not-a-date', '2026-02-30', '2026-12-06T12:00:00Z'];
+  for (const sourceCheckedAt of dates) await t.test(String(sourceCheckedAt), () => {
+    const data = zones({sourceCheckedAt});
+    assert.equal(subject.freshness(data).unknown, true);
+    assert.equal(subject.status({data, origin: 'file', savedAt: NOW, storageWarning: null, warning: null}).level, 'warning');
+  });
+});
+
+test('NSM malformed retrieval or edit metadata cannot appear verified even with a valid control date', async t => {
+  const subject = app();
+  for (const field of ['retrieved', 'sourceDataLastEditedAt']) {
+    for (const value of ['not-a-date', '2026-02-30', '2026-12-06T12:00:00Z']) {
+      await t.test(field + ': ' + value, () => {
+        const data = zones({[field]: value});
+        const freshness = subject.freshness(data);
+        assert.equal(freshness.unknown, true);
+        assert.equal(freshness[field === 'retrieved' ? 'retrievedAt' : 'sourceEditedAt'], null);
+        assert.equal(subject.status({data, origin: 'file', savedAt: NOW, warning: null, storageWarning: null}).level, 'warning');
+      });
+    }
+  }
+});
+
+test('NSM source geometry omissions are carried into the visible status', () => {
+  const subject = app();
+  const data = zones({sourceMissingGeometryCount: 3});
+  assert.equal(subject.freshness(data).missingGeometryCount, 3);
+  const status = subject.status({data, origin: 'file', savedAt: NOW, storageWarning: null, warning: null});
+  assert.equal(status.level, 'warning');
+  assert.match([status.title, status.message, status.details].join(' '), /3/);
+});
+
+test('NSM file success uses revalidation and persists original source metadata in its versioned cache', async () => {
+  const data = zones();
+  const subject = app({fetch: async () => response(data)});
+  const result = await subject.load();
+  assert.equal(result.origin, 'file');
+  assert.equal(result.warning, null);
+  assert.equal(result.savedAt, NOW);
+  assert.equal(subject.calls.length, 1);
+  assert.equal(subject.calls[0][0], './nsm-zones.geojson');
+  assert.equal(subject.calls[0][1].cache, 'no-cache');
+  await subject.settle();
+  const saved = subject.cache.get(CACHE_KEY);
+  assert.equal(saved.schema, 1);
+  assert.equal(saved.savedAt, NOW);
+  assert.deepEqual(saved.data, data);
+  assert.equal(result.data.sourceCheckedAt, data.sourceCheckedAt);
+  assert.equal(result.data.retrieved, data.retrieved);
+});
+
+test('NSM shares concurrent loads, reuses recent file results briefly and honors force reload', async () => {
+  const pending = deferred();
+  const subject = app({fetch: () => pending.promise});
+  const first = subject.load(), second = subject.load();
+  await subject.settle();
+  assert.equal(subject.calls.length, 1);
+  pending.resolve(response());
+  const [a, b] = await Promise.all([first, second]);
+  assert.deepEqual(clone(a.data), clone(b.data));
+  subject.state.fetch = async () => response();
+  assert.equal((await subject.load()).origin, 'memory');
+  assert.equal(subject.calls.length, 1);
+  assert.equal((await subject.load({force: true})).origin, 'file');
+  assert.equal(subject.calls.length, 2);
+  subject.clock.time += 5 * 60 * 1000;
+  assert.equal((await subject.load()).origin, 'file');
+  assert.equal(subject.calls.length, 3);
+});
+
+test('NSM simulated HTTP, network, JSON and validation failures use a good cache without overwriting it', async t => {
+  const failures = [
+    ['HTTP 404', async () => response(null, 404)],
+    ['HTTP 503', async () => response(null, 503)],
+    ['offline network error', async () => {throw new TypeError('Simulated network failure');}],
+    ['invalid JSON', async () => ({ok: true, status: 200, json: async () => {throw new SyntaxError('Simulated bad JSON');}})],
+    ['empty dataset', async () => response(zones({features: []}))]
+  ];
+  for (const [name, fetch] of failures) await t.test(name, async () => {
+    const cached = cacheRecord();
+    const subject = app({cached, fetch});
+    const result = await subject.load();
+    assert.equal(result.origin, 'cache');
+    assert.equal(result.warning, 'load-failed');
+    assert.equal(result.savedAt, cached.savedAt);
+    assert.deepEqual(clone(result.data), cached.data);
+    assert.equal(subject.writes.length, 0);
+    assert.equal(subject.status(result).level, 'warning');
+  });
+});
+
+test('NSM failures without usable data reject, clear the pending request and allow a later retry', async () => {
+  const subject = app({fetch: async () => response(null, 503)});
+  await assert.rejects(subject.load());
+  const missing = subject.status(null, {error: new Error('Simulated outage')});
+  assert.equal(missing.level, 'error');
+  assert.ok(missing.title && missing.message);
+  subject.state.fetch = async () => response();
+  assert.equal((await subject.load()).origin, 'file');
+  assert.equal(subject.calls.length, 2);
+});
+
+test('NSM fallback cache is rechecked on the next load instead of becoming permanent in-memory success', async () => {
+  const subject = app({cached: cacheRecord(), fetch: async () => response(null, 503)});
+  assert.equal((await subject.load()).origin, 'cache');
+  subject.state.fetch = async () => response();
+  assert.equal((await subject.load()).origin, 'file');
+  assert.equal(subject.calls.length, 2);
+});
+
+test('NSM keeps known newer cached data when a deployment supplies older or undated data', async t => {
+  const older = zones({sourceCheckedAt: '2026-11-01T00:00:00Z', retrieved: '2026-11-01'});
+  const undated = zones({sourceCheckedAt: undefined, retrieved: undefined});
+  for (const [name, data] of [['older', older], ['undated', undated]]) await t.test(name, async () => {
+    const cached = cacheRecord();
+    const subject = app({cached, fetch: async () => response(data)});
+    const result = await subject.load();
+    assert.equal(result.origin, 'cache');
+    assert.equal(result.warning, 'older-file');
+    assert.deepEqual(clone(result.data), cached.data);
+    assert.equal(subject.writes.length, 0);
+    assert.equal(subject.status(result).level, 'warning');
+  });
+});
+
+test('NSM a later retrieval without source verification cannot replace a previously checked cache', async () => {
+  const verified = zones({sourceCheckedAt: '2026-12-04T12:00:00Z', retrieved: '2026-12-02'});
+  verified.features[0].properties.navn = 'Kontrollert testsone';
+  const unverified = zones({sourceCheckedAt: undefined, retrieved: '2026-12-05'});
+  unverified.features[0].properties.navn = 'Ukontrollert endring';
+  const subject = app({cached: cacheRecord(verified), fetch: async () => response(unverified)});
+  const result = await subject.load();
+  assert.equal(result.origin, 'cache');
+  assert.equal(result.warning, 'older-file');
+  assert.equal(result.data.features[0].properties.navn, 'Kontrollert testsone');
+  assert.deepEqual(clone(result.data), verified);
+  assert.equal(subject.writes.length, 0);
+  assert.equal(subject.cache.get(CACHE_KEY).data.features[0].properties.navn, 'Kontrollert testsone');
+});
+
+test('NSM invalid cache schema, data or timestamps cannot mask a successful file load', async t => {
+  const invalid = [
+    {schema: 99, data: zones(), savedAt: NOW - 1000},
+    {schema: 1, data: zones({features: []}), savedAt: NOW - 1000},
+    {schema: 1, data: zones(), savedAt: 'yesterday'},
+    {schema: 1, data: zones(), savedAt: NOW + DAY}
+  ];
+  for (const [i, cached] of invalid.entries()) await t.test(String(i + 1), async () => {
+    const subject = app({cached});
+    const result = await subject.load();
+    assert.equal(result.origin, 'file');
+    assert.equal(subject.calls.length, 1);
+  });
+});
+
+test('NSM invalid cached data is never used as fallback after a load failure', async () => {
+  const subject = app({cached: cacheRecord(zones({features: []})), fetch: async () => response(null, 503)});
+  await assert.rejects(subject.load());
+});
+
+test('NSM replacing corrupt cached data clears its storage warning after a successful write', async () => {
+  const subject = app({cached: cacheRecord(zones({features: []}))});
+  const result = await subject.load();
+  assert.equal(result.origin, 'file');
+  assert.equal(result.storageWarning, false);
+  assert.equal(subject.writes.length, 1);
+  assert.deepEqual(subject.cache.get(CACHE_KEY).data, zones());
+  assert.equal(subject.status(result).level, 'info');
+});
+
+test('NSM invalid cache metadata cannot supply a fallback when the file is unavailable', async t => {
+  for (const [name, cached] of [
+    ['wrong schema', {...cacheRecord(), schema: 99}],
+    ['missing timestamp', {...cacheRecord(), savedAt: null}],
+    ['future timestamp', {...cacheRecord(), savedAt: NOW + DAY}]
+  ]) await t.test(name, async () => {
+    const subject = app({cached, fetch: async () => response(null, 503)});
+    await assert.rejects(subject.load());
+  });
+});
+
+test('NSM offline mode and a disconnected browser use local cache without a network call', async t => {
+  for (const options of [{offline: true}, {online: false}]) await t.test(JSON.stringify(options), async () => {
+    const subject = app({...options, cached: cacheRecord()});
+    const result = await subject.load();
+    assert.equal(result.origin, 'cache');
+    assert.equal(result.warning, 'offline');
+    assert.equal(subject.calls.length, 0);
+    assert.equal(subject.status(result).level, 'warning');
+  });
+});
+
+test('NSM can use the packaged local file offline when no persistent cache exists', async () => {
+  const subject = app({offline: true});
+  const result = await subject.load();
+  assert.equal(result.origin, 'file');
+  assert.equal(subject.calls[0][0], './nsm-zones.geojson');
+  assert.equal(result.warning, 'offline');
+});
+
+test('NSM fetch and response-body timeouts fall back and release the request for retry', async t => {
+  for (const phase of ['fetch', 'body']) await t.test(phase, async () => {
+    const never = deferred();
+    const fetch = phase === 'fetch' ? () => never.promise : async () => ({ok: true, status: 200, json: () => never.promise});
+    const subject = app({cached: cacheRecord(), fetch});
+    const pending = subject.load();
+    await subject.advance(10_001);
+    const result = await pending;
+    assert.equal(result.origin, 'cache');
+    assert.equal(result.warning, 'load-failed');
+    assert.equal(subject.calls[0][1].signal.aborted, true);
+    subject.state.fetch = async () => response();
+    assert.equal((await subject.load()).origin, 'file');
+    assert.equal(subject.calls.length, 2);
+    never.resolve(phase === 'fetch' ? response(zones({retrieved: '2026-01-01'})) : zones({retrieved: '2026-01-01'}));
+    await subject.settle();
+    assert.equal(subject.cache.get(CACHE_KEY).data.retrieved, '2026-12-04', 'late timed-out data must not overwrite a later success');
+  });
+});
+
+test('NSM a timed-out load without cache rejects instead of leaving the map loading indefinitely', async () => {
+  const subject = app({fetch: () => new Promise(() => {})});
+  const rejected = assert.rejects(subject.load());
+  await subject.advance(10_001);
+  await rejected;
+});
+
+test('NSM unavailable or failing storage does not prevent successful map data loading', async t => {
+  const cases = [
+    ['no IndexedDB', {noStorage: true}],
+    ['read denied', {read: async () => {throw new Error('Simulated storage access denied');}}],
+    ['write quota error', {write: async () => {throw new Error('Simulated quota exceeded');}}]
+  ];
+  for (const [name, options] of cases) await t.test(name, async () => {
+    const subject = app(options);
+    const result = await subject.load();
+    assert.equal(result.origin, 'file');
+    assert.equal(result.data.features.length, 1);
+    assert.ok(result.storageWarning, 'storage limitation should be reported, not silently discarded');
+    assert.equal(subject.status(result).level, 'warning');
+    if (name === 'read denied') {
+      assert.equal(subject.writes.length, 1);
+      assert.deepEqual(subject.cache.get(CACHE_KEY).data, zones(), 'a successful write must not conceal the earlier read failure');
+    }
+  });
+});
+
+test('NSM blocked cache reads and writes are bounded and do not leave file loading stuck', async t => {
+  for (const kind of ['read', 'write']) await t.test(kind, async () => {
+    const subject = app({[kind]: () => new Promise(() => {})});
+    const pending = subject.load();
+    await subject.advance(1_501);
+    const result = await pending;
+    assert.equal(result.origin, 'file');
+    assert.ok(result.storageWarning);
+    assert.equal(subject.calls.length, 1);
+    if (kind === 'read') {
+      assert.equal(subject.writes.length, 1);
+      assert.deepEqual(subject.cache.get(CACHE_KEY).data, zones(), 'a successful write must not conceal a blocked read');
+    }
+  });
+});
+
+test('NSM reference cache is excluded from driving-progress backup without excluding user data', () => {
+  const subject = app();
+  subject.context.fixture = [{key: CACHE_KEY, value: cacheRecord()},
+    {key: 'user_custom_progress', value: {note: 'retain me'}}];
+  const items = subject.evaluate('getBackupAppDataItems(fixture)');
+  assert.deepEqual(clone(items), [{key: 'user_custom_progress', value: {note: 'retain me'}}]);
+});
+
+function eventTarget() {
+  const listeners = new Map();
+  return {listeners,
+    addEventListener(name, callback) {
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name).add(callback);
+    },
+    removeEventListener(name, callback) {listeners.get(name)?.delete(callback);},
+    emit(name, event) {for (const callback of [...(listeners.get(name) || [])]) callback(event);},
+    count(name) {return listeners.get(name)?.size || 0;}
+  };
+}
+
+function mapApp(options = {}) {
+  const elements = new Map();
+  const makeElement = () => ({...eventTarget(), dataset: {}, style: {}, attributes: {}, textContent: '',
+    setAttribute(name, value) {this.attributes[name] = String(value);}});
+  for (const id of ['nsm-status', 'nsm-status-title', 'nsm-status-message', 'nsm-status-details', 'nsm-status-more', 'nsm-retry']) {
+    elements.set(id, makeElement());
+  }
+  const generic = makeElement();
+  const window = eventTarget();
+  const document = {...eventTarget(), hidden: false,
+    getElementById: id => elements.get(id) || generic,
+    createElement: () => makeElement(), querySelector: () => null, querySelectorAll: () => []};
+  const constructed = {polygons: [], clusters: [], markers: [], labels: []};
+  const control = {failGeoJSON: false};
+  function layerGroup(kind, children = []) {
+    return {kind, children,
+      addTo(target) {target.addLayer(this); return this;},
+      addLayer(layer) {this.children.push(layer); return this;},
+      clearLayers() {this.children.length = 0; return this;},
+      getLayers() {return this.children;}};
+  }
+  const L = {
+    geoJSON(data, options) {
+      if (control.failGeoJSON) throw new Error('Simulated Leaflet rendering error');
+      const layers = data.features.map(feature => {
+        const layer = {
+          bindTooltip(label) {constructed.labels.push(label); return this;},
+          getBounds: () => ({getCenter: () => ({lat: 62, lng: 7})})
+        };
+        options.onEachFeature(feature, layer);
+        return layer;
+      });
+      const polygons = layerGroup('polygons', layers);
+      constructed.polygons.push(polygons);
+      return polygons;
+    },
+    layerGroup() {const group = layerGroup('clusters'); constructed.clusters.push(group); return group;},
+    point: (x, y) => ({x, y}), divIcon: options => options,
+    marker(position, options) {
+      const marker = {...eventTarget(), position, options,
+        bindTooltip() {return this;},
+        on(name, callback) {this.addEventListener(name, callback); return this;},
+        addTo(target) {target.addLayer(this); return this;}};
+      constructed.markers.push(marker);
+      return marker;
+    }
+  };
+  const subject = app({...options, globals: {window, document, L}});
+  const existingListeners = {online: window.count('online'), offline: window.count('offline'),
+    visibility: document.count('visibilitychange')};
+  const target = {...eventTarget(), layers: new Set(), panes: new Map(), credits: [], zoom: 12, invalidations: [],
+    invalidateSize(options) {this.invalidations.push(options); return this;},
+    getPane(name) {return this.panes.get(name);},
+    createPane(name) {const pane = {style: {}}; this.panes.set(name, pane); return pane;},
+    getZoom() {return this.zoom;},
+    on(names, callback) {for (const name of names.split(' ')) this.addEventListener(name, callback); return this;},
+    off(name, callback) {this.removeEventListener(name, callback); return this;},
+    addLayer(layer) {this.layers.add(layer); return this;},
+    removeLayer(layer) {this.layers.delete(layer); return this;},
+    hasLayer(layer) {return this.layers.has(layer);},
+    project: (position, zoom) => ({x: position.lng * 2 ** zoom, y: position.lat * 2 ** zoom}),
+    unproject: (point, zoom) => ({lng: point.x / 2 ** zoom, lat: point.y / 2 ** zoom}),
+    setView(position, zoom) {this.zoom = zoom; this.emit('zoomend'); return this;},
+    remove() {this.emit('unload'); this.layers.clear();}
+  };
+  target.attributionControl = {addAttribution: credit => target.credits.push(credit)};
+  subject.context.testMap = target;
+  subject.evaluate('map = testMap');
+  return {...subject, target, elements, window, document, constructed, control, existingListeners,
+    state: () => subject.evaluate('nsmMapStates.get(testMap)'),
+    add: options => subject.context.addNsmZones(target, options)};
+}
+
+test('NSM missing-data failure appears as a persistent accessible map alert and retry recovers it', async () => {
+  const subject = mapApp({fetch: async () => response(null, 503)});
+  const pending = subject.add();
+  assert.equal(subject.elements.get('nsm-status').dataset.level, 'info');
+  assert.equal(subject.elements.get('nsm-retry').disabled, true);
+  assert.equal(await pending, null);
+  const box = subject.elements.get('nsm-status');
+  assert.equal(box.dataset.level, 'error');
+  assert.equal(box.attributes.role, 'alert');
+  assert.equal(box.attributes['aria-live'], 'assertive');
+  assert.match(subject.elements.get('nsm-status-title').textContent, /NSM/);
+  assert.match(subject.elements.get('nsm-status-message').textContent, /ikke.*fritt/);
+  assert.equal(subject.elements.get('nsm-retry').disabled, false);
+  subject.context.fetch = async () => response();
+  subject.elements.get('nsm-retry').onclick();
+  await subject.state().pending;
+  assert.equal(box.dataset.level, 'info');
+  assert.equal(box.attributes.role, 'status');
+  assert.equal(subject.target.layers.size, 1);
+  assert.equal(subject.target.credits.length, 1);
+});
+
+test('NSM repeated refreshes preserve one overlay, zoom handler and source attribution', async () => {
+  const subject = mapApp();
+  await subject.add();
+  for (let i = 0; i < 3; i++) await subject.add({force: true});
+  assert.equal(subject.target.layers.size, 1);
+  assert.equal(subject.target.count('zoomend'), 1);
+  assert.equal(subject.target.credits.length, 1);
+  assert.equal(subject.window.count('online'), subject.existingListeners.online + 1);
+  assert.equal(subject.document.count('visibilitychange'), subject.existingListeners.visibility + 1);
+  assert.equal([...subject.timers.values()].filter(timer => timer.interval).length, 1);
+});
+
+test('NSM online/offline changes during loading queue one refresh and finish with the current mode', async t => {
+  for (const initialOffline of [true, false]) await t.test(initialOffline ? 'offline to online' : 'online to offline', async () => {
+    const firstRead = deferred();
+    let reads = 0;
+    const cached = cacheRecord();
+    const subject = mapApp({offline: initialOffline, online: !initialOffline, cached,
+      read: async () => ++reads === 1 ? firstRead.promise : clone(cached)});
+    const pending = subject.add();
+    await subject.settle();
+    assert.equal(reads, 1);
+    assert.equal(subject.calls.length, initialOffline ? 0 : 1);
+
+    subject.context.navigator.onLine = initialOffline;
+    subject.evaluate('offlineMode = ' + String(!initialOffline));
+    subject.window.emit(initialOffline ? 'online' : 'offline');
+    // Several triggers during the same load must coalesce into one refresh.
+    subject.add({force: true});
+    subject.add({force: true});
+    await subject.settle();
+    assert.equal(reads, 1, 'a second loader must wait for the active one');
+    firstRead.resolve(clone(cached));
+    await pending;
+    await subject.settle();
+
+    assert.equal(reads, 2, 'only one refresh should follow the active load');
+    assert.equal(subject.calls.length, 1, 'only the online pass should fetch the file');
+    const final = subject.state();
+    assert.equal(final.loading, false);
+    assert.equal(final.pending, null);
+    assert.equal(final.result.warning, initialOffline ? null : 'offline');
+    assert.equal(subject.elements.get('nsm-status').dataset.level, initialOffline ? 'info' : 'warning');
+    assert.equal(/Frakoblet/.test(subject.elements.get('nsm-status-message').textContent), !initialOffline);
+    assert.equal(subject.elements.get('nsm-retry').disabled, false);
+    assert.equal(subject.target.count('zoomend'), 1);
+    assert.equal(subject.window.count('online'), subject.existingListeners.online + 1);
+    assert.equal(subject.window.count('offline'), subject.existingListeners.offline + 1);
+    assert.equal(subject.target.layers.size, 1);
+    assert.equal(subject.target.credits.length, 1);
+  });
+});
+
+test('NSM zoom keeps cluster markers below level 13 and polygons from level 13', async () => {
+  const subject = mapApp();
+  await subject.add();
+  const state = subject.state();
+  assert.equal(subject.target.hasLayer(state.clusters), true);
+  assert.equal(subject.target.hasLayer(state.polygons), false);
+  subject.target.zoom = 13;
+  subject.target.emit('zoomend');
+  assert.equal(subject.target.hasLayer(state.clusters), false);
+  assert.equal(subject.target.hasLayer(state.polygons), true);
+  subject.target.zoom = 12;
+  subject.target.emit('zoomend');
+  assert.equal(subject.target.hasLayer(state.clusters), true);
+  assert.equal(subject.target.hasLayer(state.polygons), false);
+  assert.equal(subject.target.layers.size, 1);
+});
+
+test('NSM keeps already drawn zones visible while a replacement is loading or cannot be drawn', async () => {
+  const subject = mapApp();
+  await subject.add();
+  const previous = [...subject.target.layers][0];
+  const deferredResponse = deferred();
+  subject.context.fetch = () => deferredResponse.promise;
+  const pending = subject.add({force: true});
+  await subject.settle();
+  assert.equal(subject.target.hasLayer(previous), true);
+  assert.equal(subject.elements.get('nsm-retry').disabled, true);
+  subject.control.failGeoJSON = true;
+  deferredResponse.resolve(response(zones({sourceCheckedAt: '2026-12-05T11:00:00Z'})));
+  assert.equal(await pending, null);
+  assert.equal(subject.target.hasLayer(previous), true);
+  assert.equal(subject.target.layers.size, 1);
+  assert.equal(subject.elements.get('nsm-status').dataset.level, 'warning');
+  assert.equal(subject.elements.get('nsm-retry').disabled, false);
+});
+
+test('NSM status reevaluates aging data while the map stays open', async () => {
+  const data = zones({sourceCheckedAt: new Date(NOW - 7 * DAY + 30_000).toISOString(), retrieved: '2026-11-28'});
+  const subject = mapApp({fetch: async () => response(data)});
+  await subject.add();
+  assert.equal(subject.elements.get('nsm-status').dataset.level, 'info');
+  await subject.advance(60_000);
+  assert.equal(subject.elements.get('nsm-status').dataset.level, 'warning');
+  assert.match(subject.elements.get('nsm-status-title').textContent, /utdater/);
+  assert.equal(subject.calls.length, 1, 'age display should not cause automatic minute-by-minute downloads');
+});
+
+test('NSM map removal releases refresh listeners, timers and the retry callback', async () => {
+  const subject = mapApp();
+  await subject.add();
+  subject.target.remove();
+  assert.equal(subject.target.count('zoomend'), 0);
+  assert.equal(subject.window.count('online'), subject.existingListeners.online);
+  assert.equal(subject.window.count('offline'), subject.existingListeners.offline);
+  assert.equal(subject.document.count('visibilitychange'), subject.existingListeners.visibility);
+  assert.equal(subject.timers.size, 0);
+  assert.equal(subject.elements.get('nsm-retry').onclick, null);
+  assert.equal(subject.state(), undefined);
+});
+
+test('NSM status and details changes resize the map, and removal releases the details callback', async () => {
+  const subject = mapApp();
+  const pending = subject.add();
+  const loadingInvalidations = subject.target.invalidations.length;
+  assert.ok(loadingInvalidations > 0, 'the initial status must update the map viewport');
+  await pending;
+  const loadedInvalidations = subject.target.invalidations.length;
+  assert.ok(loadedInvalidations > loadingInvalidations, 'the changed status must update the map viewport');
+  subject.context.updateNsmStatus(subject.target, subject.state());
+  assert.equal(subject.target.invalidations.length, loadedInvalidations, 'unchanged periodic status must not resize unnecessarily');
+
+  const more = subject.elements.get('nsm-status-more');
+  assert.equal(more.count('toggle'), 1);
+  more.open = true;
+  more.emit('toggle');
+  assert.equal(subject.target.invalidations.length, loadedInvalidations + 1);
+  more.open = false;
+  more.emit('toggle');
+  assert.equal(subject.target.invalidations.length, loadedInvalidations + 2);
+  subject.target.remove();
+  assert.equal(more.count('toggle'), 0);
+  more.emit('toggle');
+  assert.equal(subject.target.invalidations.length, loadedInvalidations + 2, 'removed maps must not receive details resize callbacks');
+});
+
+test('NSM late loading response cannot add layers or credits after the target map has been removed', async () => {
+  const deferredResponse = deferred();
+  const subject = mapApp({fetch: () => deferredResponse.promise});
+  const pending = subject.add();
+  subject.target.remove();
+  subject.evaluate('map = null');
+  deferredResponse.resolve(response());
+  assert.equal(await pending, null);
+  assert.equal(subject.target.layers.size, 0);
+  assert.equal(subject.target.credits.length, 0);
+  assert.equal(subject.constructed.polygons.length, 0);
+  assert.equal(subject.timers.size, 0);
+});
+
+test('NSM tooltips accept absent names and treat source names as text', async () => {
+  const data = zones();
+  data.features[0].properties = null;
+  data.features.push({...clone(zones().features[0]), properties: {navn: '<img src=x onerror=alert(1)>'}});
+  const subject = mapApp({fetch: async () => response(data)});
+  assert.ok(await subject.add());
+  assert.equal(subject.constructed.labels[0].textContent, 'NSM sensorforbud');
+  assert.equal(subject.constructed.labels[1].textContent, 'NSM sensorforbud · <img src=x onerror=alert(1)>');
+  assert.equal(subject.constructed.labels[1].innerHTML, undefined);
+});
