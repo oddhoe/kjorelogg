@@ -39,6 +39,9 @@ body{position:fixed;inset:0;padding:calc(10px + var(--safeTop)) 12px calc(10px +
 .speed-sign.unknown{color:#666;border-color:#777;font-size:48px}.speed-sign.blink{animation:blinkSign .55s steps(2,start) infinite}@keyframes blinkSign{0%,100%{transform:scale(1);filter:brightness(1);box-shadow:0 12px 30px rgba(0,0,0,.35)}50%{transform:scale(1.08);filter:brightness(1.2);box-shadow:0 12px 30px rgba(0,0,0,.35),0 0 28px 8px rgba(255,48,48,.65)}}
 .speed-sign.general-limit{border-color:#d6aa52;border-radius:24px;background:#fff5d9}
 .data-credit{color:var(--muted);font-size:11px;text-align:center}.data-credit a{color:inherit}
+.data-credit{overflow-wrap:anywhere}
+.data-credit.road-uncertain,.subline.road-uncertain{color:var(--warn)}
+.subline.road-uncertain{white-space:normal;overflow-wrap:anywhere}
 .speed-sign.marine{background:#eaf7ff;color:#082033;border-color:#2aaeea;font-size:42px;letter-spacing:.08em}
 .speed-sign.marine.limit{font-size:56px;letter-spacing:0}
 .info-panel{display:grid;gap:10px;min-width:225px;max-width:320px;color:var(--muted);font-size:16px}
@@ -126,6 +129,8 @@ const KYSTVERKET_WMS='https://services.kystverket.no/wms.ashx';
 const SPEED_LIMIT_TYPE_ID=105, SPEED_LIMIT_PROP_ID=2021, SPEED_LIMIT_MAX_DIST_M=30, ROAD_REF_MAX_DIST_M=40;
 const SPEED_LIMIT_HEADING_MIN_SPEED_MPS=3, SPEED_LIMIT_HEADING_SOFT_DELTA_DEG=45;
 const SPEED_LIMIT_REFRESH_DISTANCE_M=500, SPEED_LIMIT_REFRESH_RADIUS_KM=0.9;
+// Maximum local age, not the age of the underlying register.
+const NVDB_AREA_TTL_MS=15*60*1000;
 const GPS_STALE_WARN_MS=30000, GPS_FORCE_RESTART_MS=60000, GPS_LONG_GAP_MS=15000;
 const OVERPASS_URL='https://overpass.private.coffee/api/interpreter';
 const SPEED_UNIT_STORAGE_KEY='oddis-speed-unit';
@@ -154,6 +159,7 @@ let gps={watching:false,watchId:null,lastPos:null,acc:null,speed:null,heading:nu
 let roadRefs=[],limitsByLink=new Map(),currentSpeedLimit=null,currentRoadLabel='';
 let lastSpeedLimitRefreshPos=null,speedLimitRefreshInFlight=false,speedLimitStartRefreshPending=false;
 let lastRoadFailure=null,roadLookupGeneration=0,roadSource='',roadSnapshotTime=0,roadFromCache=false;
+let roadFallbackUncertain=false;
 let lastGeneralLookupTime=0;
 const osmRetryAt=new Map(),osmPending=new Set();
 let currentMarineAreaLabel='',currentMarineAreaType='',lastMarineAreaRefreshPos=null,marineAreaRefreshInFlight=false;
@@ -185,7 +191,7 @@ function setDisplayUnit(nextUnit){
  syncUnitButtons();
  if(isMarineMode()){
   roadLookupGeneration++;speedLimitRefreshInFlight=false;lastRoadFailure=null;lastSpeedLimitRefreshPos=null;
-  currentSpeedLimit=null;currentRoadLabel='';roadSource='';limitsByLink.clear();roadRefs=[];
+  currentSpeedLimit=null;currentRoadLabel='';roadSource='';roadSnapshotTime=0;roadFromCache=false;roadFallbackUncertain=false;limitsByLink.clear();roadRefs=[];
   currentMarineSpeedLimitKn=null;currentMarineSpeedLimitLabel='';
   if(gps.lastPos){maybeRefreshMarineAreaLight(gps.lastPos[0],gps.lastPos[1],true);maybeRefreshMarineSpeedLimitLight(gps.lastPos[0],gps.lastPos[1],true)}
  }else{
@@ -347,7 +353,7 @@ async function* nvdbRows(firstPage){
  while(url){
   if(seen.has(url))throw new Error('NVDB gjentok samme resultatside');
   seen.add(url);
-  const page=await fetchRoadJson(url,{headers:{'X-Client':'oddis-speedometer','Accept':'application/json'}});
+  const page=await fetchRoadJson(url,{cache:'no-store',headers:{'X-Client':'oddis-speedometer','Accept':'application/json'}});
   if(!Array.isArray(page.objekter))throw new Error('Ugyldig svar fra NVDB');
   if(!page.objekter.length)return;
   yield* page.objekter;
@@ -853,7 +859,7 @@ function updateRoadAt(lat,lon){
   return m.road.source==='osm'?osmSpeedForMatch(m.road,heading,m.bearing):nvdbSpeedForMatch(m,heading);
  }));
 }
-function installRoadArea(center,roads,limits,source,savedAt,fromCache){
+function installRoadArea(center,roads,limits,source,savedAt,fromCache,fallbackUncertain=false){
  const grouped=new Map();
  for(const sl of limits){
   if(!grouped.has(sl.linkId))grouped.set(sl.linkId,[]);
@@ -865,6 +871,7 @@ function installRoadArea(center,roads,limits,source,savedAt,fromCache){
  roadSource=source;
  roadSnapshotTime=savedAt;
  roadFromCache=fromCache;
+ roadFallbackUncertain=fallbackUncertain;
  lastRoadFailure=null;
  updateRoadAt(...(gps.lastPos||center));
  renderDashboard();
@@ -879,19 +886,19 @@ async function requestOsmProvider(name,load){
   throw error;
  }finally{osmPending.delete(name)}
 }
-async function refreshOsmArea(lat,lon,radius,generation){
+async function refreshOsmArea(lat,lon,radius,generation,fallbackUncertain=false){
  const center=osmAreaCenter(lat,lon);
  const active=()=>generation===roadLookupGeneration&&!isMarineMode();
  const cached=await readOsmArea(lat,lon,radius);
  if(!active())return;
  if(cached){
-  installRoadArea([cached.lat,cached.lon],cached.roads,[],cached.generalOnly?'general':'osm',cached.savedAt,true);
+  installRoadArea([cached.lat,cached.lon],cached.roads,[],cached.generalOnly?'general':'osm',cached.savedAt,true,fallbackUncertain);
   if(!cached.generalOnly)return;
  }
  function display(roads,generalOnly){
   if(!active())return;
   const savedAt=Date.now();
-  installRoadArea([center.lat,center.lon],roads,[],generalOnly?'general':'osm',savedAt,false);
+  installRoadArea([center.lat,center.lon],roads,[],generalOnly?'general':'osm',savedAt,false,fallbackUncertain);
   void writeOsmArea({...center,roads,generalOnly,savedAt},radius).catch(error=>console.warn('Lokal områdebuffer utilgjengelig',error));
  }
  try{
@@ -912,34 +919,45 @@ async function refreshOsmArea(lat,lon,radius,generation){
  const results=await Promise.allSettled([detailed,regional]);
  if(!shown)throw results[0].reason;
 }
-function roadSnapshotExpired(){
- if(roadSource==='nvdb'||!roadSource)return false;
- return Date.now()-roadSnapshotTime>=(roadSource==='general'?OSM_GENERAL_AREA_TTL_MS:OSM_FULL_AREA_TTL_MS);
+function roadSnapshotExpired(now=Date.now()){
+ const ttl=roadSource==='nvdb'?NVDB_AREA_TTL_MS:
+   roadSource==='osm'?OSM_FULL_AREA_TTL_MS:roadSource==='general'?OSM_GENERAL_AREA_TTL_MS:0;
+ const age=now-roadSnapshotTime;
+ return !ttl||!Number.isFinite(roadSnapshotTime)||roadSnapshotTime<=0||
+   !Number.isFinite(age)||age<0||age>=ttl;
+}
+function roadSnapshotAgeLabel(){
+ const age=Date.now()-roadSnapshotTime;
+ if(!Number.isFinite(roadSnapshotTime)||roadSnapshotTime<=0||!Number.isFinite(age)||age<0)return 'Hentetid ukjent';
+ return 'Hentet for '+(age<60000?'under 1 min':age<3600000?Math.floor(age/60000)+' min':Math.floor(age/3600000)+' t')+' siden';
 }
 async function refreshSpeedLimitsLight(lat,lon,force=false){
  if(isMarineMode()||!Number.isFinite(lat)||!Number.isFinite(lon)||speedLimitRefreshInFlight)return false;
- const retryDetailed=roadSource==='general'&&Date.now()-lastGeneralLookupTime>=60000;
- if(!force&&!retryDetailed&&!roadSnapshotExpired()&&lastSpeedLimitRefreshPos&&dM(...lastSpeedLimitRefreshPos,lat,lon)<SPEED_LIMIT_REFRESH_DISTANCE_M)return false;
+ const retryDetailed=(roadSource==='general'||roadFallbackUncertain)&&Date.now()-lastGeneralLookupTime>=60000;
+ if(!force&&!lastRoadFailure&&!retryDetailed&&!roadSnapshotExpired()&&lastSpeedLimitRefreshPos&&dM(...lastSpeedLimitRefreshPos,lat,lon)<SPEED_LIMIT_REFRESH_DISTANCE_M)return false;
  if(!force&&lastRoadFailure&&Date.now()-lastRoadFailure.time<15000&&dM(...lastRoadFailure.pos,lat,lon)<SPEED_LIMIT_REFRESH_DISTANCE_M)return false;
  speedLimitRefreshInFlight=true;
  lastGeneralLookupTime=Date.now();
  const generation=roadLookupGeneration,radius=SPEED_LIMIT_REFRESH_RADIUS_KM;
  try{
-  if(await pointInNorway(lat,lon)!==false){
+  const tryNvdb=await pointInNorway(lat,lon)!==false;
+  if(generation!==roadLookupGeneration)return false;
+  if(tryNvdb){
    try{
+    const savedAt=Date.now();
     const [roads,limits]=await Promise.all([loadRoadRefsAround(lat,lon,radius),loadSpeedLimitsAround(lat,lon,radius)]);
     if(generation!==roadLookupGeneration)return false;
     if(roads.length){
-     installRoadArea([lat,lon],roads,limits,'nvdb',Date.now(),false);
+     installRoadArea([lat,lon],roads,limits,'nvdb',savedAt,false);
      return true;
     }
    }catch(err){
-    if(roadSource==='nvdb'&&lastSpeedLimitRefreshPos&&dM(...lastSpeedLimitRefreshPos,lat,lon)<radius*1000-ROAD_REF_MAX_DIST_M)throw err;
+    if(roadSource==='nvdb'&&!roadSnapshotExpired()&&lastSpeedLimitRefreshPos&&dM(...lastSpeedLimitRefreshPos,lat,lon)<radius*1000-ROAD_REF_MAX_DIST_M)throw err;
     console.warn('NVDB utilgjengelig, prøver OpenStreetMap',err);
    }
   }
   if(generation!==roadLookupGeneration)return false;
-  await refreshOsmArea(lat,lon,radius,generation);
+  await refreshOsmArea(lat,lon,radius,generation,tryNvdb);
   return generation===roadLookupGeneration;
  }catch(e){
   if(generation===roadLookupGeneration)lastRoadFailure={pos:[lat,lon],time:Date.now()};
@@ -957,20 +975,32 @@ function maybeRefreshSpeedLimitsLight(lat,lon,force=false){refreshSpeedLimitsLig
 
 function updateGauge(speed,limit,over){
  const unit=currentSpeedUnit(),s=Number.isFinite(speed)?Math.max(0,Math.min(unit.gaugeMax,speed)):0,arc=(s/unit.gaugeMax)*260;
- let col='var(--ok)';
+ let col=limit==null&&!isMarineMode()?'var(--muted)':'var(--ok)';
  if(limit!=null&&speed>limit)col='var(--warn)';
  if(over)col='var(--danger)';
  el.speedometer.style.setProperty('--arc',`${arc}deg`);
  el.speedometer.style.setProperty('--arcColor',col);
 }
 function renderDashboard(){
- const unit=currentSpeedUnit(),speedKmh=Number.isFinite(gps.speed)?gps.speed*3.6:0,speedValue=displaySpeedFromMps(gps.speed),limit=currentSpeedLimit,limitValue=displayLimitFromKmh(limit),marine=isMarineMode();
- const general=!marine&&roadSource==='general'&&limitValue!=null;
+ const unit=currentSpeedUnit(),speedKmh=Number.isFinite(gps.speed)?gps.speed*3.6:0,speedValue=displaySpeedFromMps(gps.speed),marine=isMarineMode();
+ const expired=!marine&&!!roadSource&&roadSnapshotExpired();
+ const failed=!marine&&!!lastRoadFailure;
+ const fallback=!marine&&roadFallbackUncertain;
+ const limit=expired||failed?null:currentSpeedLimit,limitValue=displayLimitFromKmh(limit);
+ const general=!marine&&(roadSource==='general'||fallback)&&limitValue!=null;
+ const uncertain=expired||failed||fallback||(!marine&&roadSource==='general');
  el.speedSign.classList.toggle('general-limit',general);
+ el.message.classList.toggle('road-uncertain',uncertain);
+ el.sourcePanel.classList.toggle('road-uncertain',uncertain);
+ el.sourcePanel.classList.toggle('road-expired',expired);
  el.sourcePanel.hidden=marine||!roadSource;
  if(!el.sourcePanel.hidden){
   const norwegian=roadSource==='nvdb';
-  el.sourceDetail.textContent=(roadFromCache?'Lagret område · ':'')+(roadSource==='general'?'Esri · ':'');
+  el.sourceDetail.textContent=[
+   roadFromCache?'Lagret område':'',roadSource==='general'?'Esri':'',
+   roadSnapshotAgeLabel(),expired?'Utløpt':'',failed?'Oppslag feilet':'',
+   fallback?'NVDB ikke bekreftet':'',expired&&speedLimitRefreshInFlight?'Henter nye data':''
+  ].filter(Boolean).join(' · ')+' · ';
   el.creditLink.textContent=norwegian?'NVDB · Statens vegvesen':'© OpenStreetMap-bidragsyterne';
   el.creditLink.href=norwegian?'https://www.vegvesen.no/fag/teknologi/nasjonal-vegdatabank/':'https://www.openstreetmap.org/copyright';
  }
@@ -998,11 +1028,11 @@ function renderDashboard(){
  }else{
   el.speedSign.classList.remove('marine','limit');
   if(limitValue==null){el.speedSign.textContent='--';el.speedSign.classList.add('unknown')}else{el.speedSign.textContent=String(limitValue);el.speedSign.classList.remove('unknown')}
-  if(currentRoadLabel){el.roadText.textContent=currentRoadLabel;el.roadText.classList.remove('unknown')}else{el.roadText.textContent='Veg ukjent';el.roadText.classList.add('unknown')}
+  if(currentRoadLabel&&!expired&&!failed){el.roadText.textContent=currentRoadLabel;el.roadText.classList.remove('unknown')}else{el.roadText.textContent='Veg ukjent';el.roadText.classList.add('unknown')}
   const over=!general&&limit!=null&&speedKmh>limit+5;
   el.speed.classList.toggle('danger',!!over);
   el.speedSign.classList.toggle('blink',!!over);
-  el.speedSign.setAttribute('aria-label',limitValue==null?'Ukjent fartsgrense':(general?'Generell kartverdi ':'Fartsgrense ')+limitValue+' '+unit.label);
+  el.speedSign.setAttribute('aria-label',limitValue==null?(expired?'Fartsgrensedata utløpt':failed?'Fartsgrensedata usikre':'Ukjent fartsgrense'):(fallback?'Usikker kartverdi ':general?'Generell kartverdi ':'Fartsgrense ')+limitValue+' '+unit.label);
   updateGauge(speedValue,general?null:limitValue,over);
  }
 
@@ -1023,7 +1053,10 @@ function renderDashboard(){
   else if(marineLimit!=null)setMessage('Innenfor fartsgrense');
   else if(currentMarineAreaType)setMessage(currentMarineAreaType);
   else setMessage('Båtmodus');
- }else if(limit==null)setMessage(speedLimitRefreshInFlight?'Henter fartsgrense':lastRoadFailure?'Vegdata utilgjengelige':'Fartsgrense ukjent');
+ }else if(expired)setMessage('Vegdata utløpt');
+ else if(failed&&roadSource)setMessage('Vegdata usikre · oppslag feilet');
+ else if(fallback)setMessage('Kartverdi · NVDB usikker');
+ else if(limit==null)setMessage(speedLimitRefreshInFlight?'Henter fartsgrense':lastRoadFailure?'Vegdata utilgjengelige':'Fartsgrense ukjent');
  else if(general)setMessage('Kartverdi · vilkår ukjent');
  else if(speedValue==null)setMessage('Fart ukjent');
  else if(limit!=null&&speedKmh>limit+5)setMessage(`Over grense med ${deltaTextFromKmh(speedKmh-limit)}`);
@@ -1038,7 +1071,22 @@ function normalizePositionFromNative(pos){const c=pos?.coords||pos||{};return{ti
 async function getCurrentNativePosition(){const geo=getCapGeolocation();if(!(isNativeApp()&&geo?.getCurrentPosition))return null;try{return await geo.getCurrentPosition({enableHighAccuracy:true,timeout:20000,maximumAge:1000})}catch(e){return null}}
 async function startNativeForegroundGPS(){const geo=getCapGeolocation();if(!(isNativeApp()&&geo))return false;const first=await getCurrentNativePosition();if(first)onPos(normalizePositionFromNative(first));if(typeof geo.watchPosition==='function'){gps.watchId=await geo.watchPosition({enableHighAccuracy:true,timeout:20000,maximumAge:1000},(pos,err)=>{if(err){console.warn('GPS watch-feil',err);return}if(pos)onPos(normalizePositionFromNative(pos))});return true}return false}
 async function restartWatchPosition(reason='ukjent'){if(!gps.watching)return;try{if(gps.watchId!==null&&typeof gps.watchId==='number'&&navigator.geolocation){navigator.geolocation.clearWatch(gps.watchId);gps.watchId=navigator.geolocation.watchPosition(onPos,onPosErr,{enableHighAccuracy:true,maximumAge:1000,timeout:20000});return}if(isNativeApp()){gps.watchId=null;await startNativeForegroundGPS()}}catch(e){console.warn('restartWatchPosition feilet',e)}}
-function startGpsHealthWatchdog(){if(_gpsHealthTimer)clearInterval(_gpsHealthTimer);_gpsHealthTimer=setInterval(async()=>{if(!gps.watching){clearInterval(_gpsHealthTimer);_gpsHealthTimer=null;_gpsStaleNotified=false;return}if(!gps._lastFixTs)return;const since=Date.now()-gps._lastFixTs;if(since>GPS_FORCE_RESTART_MS){_gpsStaleNotified=false;await restartWatchPosition('ingen fix');setMessage('GPS var stille – startet på nytt')}else if(since>GPS_STALE_WARN_MS&&!_gpsStaleNotified){_gpsStaleNotified=true;setMessage('GPS har ikke gitt nytt punkt')}else if(since<GPS_STALE_WARN_MS){_gpsStaleNotified=false}},5000)}
+function startGpsHealthWatchdog(){
+ if(_gpsHealthTimer)clearInterval(_gpsHealthTimer);
+ _gpsHealthTimer=setInterval(async()=>{
+  if(!gps.watching){clearInterval(_gpsHealthTimer);_gpsHealthTimer=null;_gpsStaleNotified=false;return}
+  if(!gps._lastFixTs)return;
+  const since=Date.now()-gps._lastFixTs;
+  // Expiry also affects the sign if no new position callback arrives.
+  if(!isMarineMode()&&roadSource&&roadSnapshotExpired()){
+   if(!el.sourcePanel.classList.contains('road-expired'))renderDashboard();
+   if(since>=0&&since<GPS_STALE_WARN_MS&&gps.lastPos)maybeRefreshSpeedLimitsLight(...gps.lastPos);
+  }
+  if(since>GPS_FORCE_RESTART_MS){_gpsStaleNotified=false;await restartWatchPosition('ingen fix');setMessage('GPS var stille – startet på nytt')}
+  else if(since>GPS_STALE_WARN_MS&&!_gpsStaleNotified){_gpsStaleNotified=true;setMessage('GPS har ikke gitt nytt punkt')}
+  else if(since<GPS_STALE_WARN_MS){_gpsStaleNotified=false}
+ },5000)
+}
 function stopGpsHealthWatchdog(){if(_gpsHealthTimer){clearInterval(_gpsHealthTimer);_gpsHealthTimer=null}_gpsStaleNotified=false}
 
 async function startGPS(){if(!('geolocation'in navigator)&&!isNativeApp()){gps.watching=false;setGpsState('bad','GPS mangler');setMessage('Denne nettleseren støtter ikke GPS');el.tap.classList.add('show');renderDashboard();return}if(!await ensureLocationPermission()){gps.watching=false;setGpsState('bad','GPS nektet');setMessage('Posisjonstillatelse ble ikke gitt');el.tap.classList.add('show');renderDashboard();return}gps.watching=true;gps._lastFixTs=null;speedLimitStartRefreshPending=true;setGpsState('','Starter GPS…');setMessage('Henter GPS-signal');renderDashboard();ensureWakeLock();startGpsHealthWatchdog();try{if(await startNativeForegroundGPS()){setGpsState('ok','GPS aktiv');el.tap.classList.remove('show');renderDashboard();return}gps.watchId=navigator.geolocation.watchPosition(onPos,onPosErr,{enableHighAccuracy:true,maximumAge:1000,timeout:20000})}catch(e){gps.watching=false;gps.watchId=null;stopGpsHealthWatchdog();releaseWakeLock();setGpsState('bad','GPS-feil');setMessage('GPS-feil: '+(e?.message||e));el.tap.classList.add('show');renderDashboard()}}
@@ -1080,7 +1128,7 @@ function onPos(pos){
  renderDashboard();
 }
 
-document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;if(gps.watching){if(!_wakeLockOn)ensureWakeLock();if(gps._lastFixTs){const since=Date.now()-gps._lastFixTs;if(since>GPS_LONG_GAP_MS){setMessage('Appen ble vekket. Henter fersk GPS');await restartWatchPosition('app gjenopptatt')}}}});
+document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;if(gps.watching){if(!isMarineMode()&&roadSource&&roadSnapshotExpired())renderDashboard();if(!_wakeLockOn)ensureWakeLock();if(gps._lastFixTs){const since=Date.now()-gps._lastFixTs;if(since>GPS_LONG_GAP_MS){setMessage('Appen ble vekket. Henter fersk GPS');await restartWatchPosition('app gjenopptatt')}}}});
 window.addEventListener('pagehide',()=>{});
 el.manualStart.addEventListener('click',()=>{el.tap.classList.remove('show');startGPS()});
 for(const btn of el.unitButtons)btn.addEventListener('click',()=>setDisplayUnit(btn.dataset.unit));
