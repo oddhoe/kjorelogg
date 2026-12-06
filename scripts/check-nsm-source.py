@@ -234,7 +234,10 @@ def stamp_metadata(path, original, updates):
             temporary.unlink(missing_ok=True)
 
 
-def check_sources(bundle, stamp=False, timeout=20, now=None):
+def check_sources(bundle, stamp=False, timeout=20, now=None, verified=None):
+    # Optional in-memory handoff, populated only after complete validation.
+    if verified is not None:
+        verified.clear()
     report = {"status": "error", "bundle": str(bundle), "stamped": False, "sources": {}, "warnings": []}
     report["attemptedAt"] = _iso(now or datetime.now(timezone.utc))
     stage = "bundle_read"
@@ -292,9 +295,6 @@ def check_sources(bundle, stamp=False, timeout=20, now=None):
         missing = report["dronesoner"]["missingGeometryCount"]
         if missing:
             report["warnings"].append(f"Kilden inneholder {missing} oppføringer uten geometri som ikke kan vises; dette er ikke dokumentasjon for {missing} ulike områder.")
-        if not all(matches.values()):
-            report["status"] = "changed"
-            return report, 2
         patch = {
             "sourceCheckedAt": _iso(checked),
             "sourceDataLastEditedAt": _iso(edited),
@@ -303,6 +303,13 @@ def check_sources(bundle, stamp=False, timeout=20, now=None):
             "sourcePrimaryUrl": PRIMARY_URL,
             "sourceSha256": report["sources"]["dronesoner"]["sha256"],
         }
+        if verified is not None:
+            verified.update(original=original, bundled=bundled, source=source,
+                            local=local_polygons, remote=remote_polygons, primary=primary_polygons,
+                            metadata=patch)
+        if not all(matches.values()):
+            report["status"] = "changed"
+            return report, 2
         report["metadataPatch"] = patch
         if stamp:
             stage = "stamp"

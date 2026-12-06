@@ -14,8 +14,12 @@ concurrency:
 
 jobs:
   check:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pages: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -41,15 +45,30 @@ jobs:
           python -B -m unittest discover -s tests -p 'test_nsm_source*.py' -v 2>&1 \
             | tee "$RUNNER_TEMP/nsm-source-report/tests.log"
 
-      - name: Compare NSM sources (read only)
+      - name: Compare both sources and prepare candidate
         timeout-minutes: 5
         run: |
-          python -B scripts/report-nsm-source.py \
-            --report-dir "$RUNNER_TEMP/nsm-source-report" --timeout 20
+          python -B scripts/prepare-nsm-update.py \
+            --report-dir "$RUNNER_TEMP/nsm-source-report" \
+            --candidate "$RUNNER_TEMP/nsm-candidate.geojson"
 
       - name: Check tracked files were not modified
         if: ${{ always() && steps.checkout.outcome == 'success' }}
         run: git diff --exit-code HEAD --
+
+      - name: Back up previous verified bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nsm-previous-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: docs/nsm-zones.geojson
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish only the approved bundle and verify Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 12
+        run: bash scripts/publish-nsm-update.sh
 
       - name: Job summary
         if: ${{ always() }}
