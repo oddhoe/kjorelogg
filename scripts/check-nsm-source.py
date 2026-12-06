@@ -116,6 +116,12 @@ def _validate_polygon(coordinates):
             raise ValueError("Polygon ring has fewer than three distinct positions")
 
 
+class NoDrawablePolygons(ValueError):
+    def __init__(self, summary):
+        super().__init__("Source contains no drawable polygons")
+        self.summary = summary
+
+
 def summarize_collection(data):
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection" or not isinstance(data.get("features"), list):
         raise ValueError("Expected a GeoJSON FeatureCollection")
@@ -150,9 +156,10 @@ def summarize_collection(data):
             for polygon in coordinates:
                 _validate_polygon(polygon)
         polygons[(name, geometry["type"], _freeze(coordinates))] += 1
+    summary = {"recordCount": len(data["features"]), "polygonCount": sum(polygons.values()), "missingGeometryCount": missing}
     if not polygons:
-        raise ValueError("Source contains no drawable polygons")
-    return polygons, {"recordCount": len(data["features"]), "polygonCount": sum(polygons.values()), "missingGeometryCount": missing}
+        raise NoDrawablePolygons(summary)
+    return polygons, summary
 
 
 def _edit_timestamp(metadata):
@@ -229,30 +236,50 @@ def stamp_metadata(path, original, updates):
 
 def check_sources(bundle, stamp=False, timeout=20, now=None):
     report = {"status": "error", "bundle": str(bundle), "stamped": False, "sources": {}, "warnings": []}
+    report["attemptedAt"] = _iso(now or datetime.now(timezone.utc))
+    stage = "bundle_read"
     try:
         original = bundle.read_bytes()
+        stage = "bundle_validation"
         bundled = parse_json(original)
         local_polygons, report["bundled"] = summarize_collection(bundled)
+        report["baseline"] = {key: bundled.get(key) for key in (
+            "retrieved", "sourceCheckedAt", "sourceDataLastEditedAt",
+            "sourceRecordCount", "sourceMissingGeometryCount", "sourceSha256",
+        )}
+        report["bundleSha256"] = hashlib.sha256(original).hexdigest()
         if bundled.get("source") != SOURCE_URL:
             raise ValueError("Bundle source does not match the documented dronesoner URL")
+        stage = "fetch_dronesoner"
         source, report["sources"]["dronesoner"] = fetch_document(SOURCE_URL, timeout)
+        stage = "fetch_primary_metadata"
         metadata, report["sources"]["primaryMetadata"] = fetch_document(PRIMARY_URL + "?f=json", timeout)
+        stage = "fetch_primary_count"
         count_data, report["sources"]["primaryCount"] = fetch_document(COUNT_URL, timeout)
+        stage = "primary_count_validation"
         count, maximum = count_data.get("count"), metadata.get("maxRecordCount")
         if type(count) is not int or count <= 0 or type(maximum) is not int or maximum <= 0:
             raise ValueError("NSM count or maxRecordCount is missing/invalid")
         if count > maximum:
             raise ValueError("NSM record count exceeds maxRecordCount; pagination is required before verification")
+        stage = "fetch_primary_query"
         primary, report["sources"]["primaryQuery"] = fetch_document(QUERY_URL, timeout)
+        stage = "fetch_primary_metadata_after"
         metadata_after, report["sources"]["primaryMetadataAfter"] = fetch_document(PRIMARY_URL + "?f=json", timeout)
+        stage = "primary_metadata_validation"
         edited = _edit_timestamp(metadata)
         if edited != _edit_timestamp(metadata_after):
+            stage = "source_changed_during_check"
             raise ValueError("NSM source changed during verification; run the check again")
         checked = now or datetime.now(timezone.utc)
         if edited > checked:
             raise ValueError("NSM data edit date is in the future; check the system clock")
+        report["observedPrimaryEditedAt"] = _iso(edited)
+        stage = "dronesoner_validation"
         remote_polygons, report["dronesoner"] = summarize_collection(source)
+        stage = "primary_geometry_validation"
         primary_polygons, report["primary"] = summarize_collection(primary)
+        stage = "primary_count_comparison"
         if report["primary"]["recordCount"] != count:
             raise ValueError("NSM query is incomplete: feature count differs from count query")
         matches = {
@@ -278,11 +305,18 @@ def check_sources(bundle, stamp=False, timeout=20, now=None):
         }
         report["metadataPatch"] = patch
         if stamp:
+            stage = "stamp"
             stamp_metadata(bundle, original, patch)
             report["stamped"] = True
         report["status"] = "match"
         return report, 0
     except (OSError, ValueError, KeyError, TypeError, OverflowError, http.client.HTTPException) as error:
+        report["failureStage"] = stage
+        if isinstance(error, NoDrawablePolygons):
+            key = {"bundle_validation": "bundled", "dronesoner_validation": "dronesoner",
+                   "primary_geometry_validation": "primary"}.get(stage)
+            if key is not None:
+                report[key] = error.summary
         report["error"] = str(error)
         return report, 1
 

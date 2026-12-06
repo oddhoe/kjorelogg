@@ -1,0 +1,71 @@
+name: NSM source check
+
+on:
+  schedule:
+    - cron: '17 4 * * *' # 05:17 CET / 06:17 CEST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsm-source-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare report directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/nsm-source-report"
+          printf "run=%s attempt=%s revision=%s\n" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$RUNNER_TEMP/nsm-source-report/run.txt"
+
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+
+      - name: Synthetic tests (no network)
+        run: |
+          python -B -m unittest discover -s tests -p 'test_nsm_source*.py' -v 2>&1 \
+            | tee "$RUNNER_TEMP/nsm-source-report/tests.log"
+
+      - name: Compare NSM sources (read only)
+        timeout-minutes: 5
+        run: |
+          python -B scripts/report-nsm-source.py \
+            --report-dir "$RUNNER_TEMP/nsm-source-report" --timeout 20
+
+      - name: Check tracked files were not modified
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        run: git diff --exit-code HEAD --
+
+      - name: Job summary
+        if: ${{ always() }}
+        run: |
+          report="$RUNNER_TEMP/nsm-source-report/report.md"
+          if [[ -f "$report" ]]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '## NSM-kildekontroll ikke fullført\n\nIngen ferdig rapport. Se jobbens steg og eventuelt tests.log. Ingen ny kontrolldato er godkjent.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Archive control report and test log
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nsm-source-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nsm-source-report/
+          if-no-files-found: error
+          retention-days: 30
