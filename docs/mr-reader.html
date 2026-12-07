@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MR-fylkeslogg · Lesetilgang</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #151820; color: #f5f7fb; font: 1rem/1.5 system-ui, sans-serif }
+    header.banner { padding: 1rem max(1rem, calc((100vw - 38rem) / 2)); background: #092968 }
+    header.banner p { margin: 0; color: #c5d8ff }
+    h1 { margin: .2rem 0 0; font-size: clamp(1.35rem, 5vw, 1.85rem); line-height: 1.25 }
+    main { max-width: 40rem; margin: auto; padding: 1rem }
+    #open-log { min-height: 44px; padding: .65rem 1rem; font: inherit; font-weight: 650; border: 0; border-radius: .6rem; background: #a6cbff; color: #09244c }
+    #open-log:disabled { opacity: .55 }
+    :focus-visible { outline: 3px solid #ffcb67; outline-offset: 2px }
+  </style>
+</head>
+<body>
+  <header class="banner"><p>Lesetilgang</p><h1>Kjørelogg · Møre og Romsdal</h1></header>
+  <main>
+    <p id="status" role="status">Åpner sist lagrede fylkeslogg …</p>
+    <button id="open-log" type="button" disabled>Åpne fylkesloggen</button>
+    <noscript>Slå på JavaScript for å åpne fylkesloggen.</noscript>
+  </main>
+  <script type="module">
+    const status = document.getElementById('status');
+    const button = document.getElementById('open-log');
+
+    async function openLatest() {
+      button.disabled = true;
+      status.textContent = 'Henter sist lagrede fylkeslogg …';
+      try {
+        const response = await fetch('/api/logg', {cache: 'no-store', redirect: 'error'})
+          .catch(() => { throw new Error('Sjekk nettet og last siden på nytt for å kontrollere innloggingen.'); });
+        if (response.status === 204) {
+          status.textContent = 'Det er ennå ingen lagret fylkeslogg for Møre og Romsdal.';
+          return;
+        }
+        if (!response.ok) throw new Error('Kunne ikke hente fylkesloggen (HTTP ' + response.status + ').');
+        const version = response.headers.get('X-Version');
+        if (!version || !response.body) throw new Error('Svaret mangler en lagret fylkeslogg.');
+        const {openCountyView} = await import('./mr-county-view.js');
+        const log = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+        openCountyView(log, version, false);
+        status.textContent = 'Du har sett versjon ' + version + '. Åpne fylkesloggen på nytt for å hente siste lagring.';
+      } catch (error) {
+        status.textContent = 'Fylkesloggen kunne ikke åpnes. ' + error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    button.addEventListener('click', openLatest);
+    openLatest();
+  </script>
+</body>
+</html>

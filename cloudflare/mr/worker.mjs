@@ -101,9 +101,18 @@ async function finishUpload(db,upload){
  if(state.published!==null)return json({version:state.published});
  return empty(state.latest!==upload.base?409:422);
 }
-async function countyApi(req,db,url){
- if(req.method!=='GET'&&req.headers.get('Origin')!==url.origin)return empty(403);
- await createCountyTables(db);
+async function countyApi(req,db,url,role='driver'){
+ const match=url.pathname.match(chunkPath);
+ if(role==='reader'){
+  if(req.method!=='GET')return empty(403);
+  if(url.pathname!=='/api/logg'&&(!match||match[2]==='complete'))return empty(404);
+  // A reader can be the first visitor to an empty database. Never initialize it on their behalf.
+  const initialized=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='county_log'").first();
+  if(!initialized)return empty(match?404:204);
+ }else{
+  if(role!=='driver'||(req.method!=='GET'&&req.headers.get('Origin')!==url.origin))return empty(403);
+  await createCountyTables(db);
+ }
  if(url.pathname==='/api/logg'){
   if(req.method==='GET')return getCountyLog(db,url.searchParams.get('parts')==='1');
   if(req.method!=='POST')return empty(405);
@@ -118,7 +127,6 @@ async function countyApi(req,db,url){
   return result.meta.changes?json({version:base+1}):empty(409);
  }
  if(url.pathname==='/api/logg/upload')return req.method==='POST'?beginUpload(req,db):empty(405);
- const match=url.pathname.match(chunkPath);
  if(!match)return empty(404);
  const [,id,part]=match;
  const upload=await db.prepare('SELECT id,base,bytes,parts,published FROM county_upload WHERE id=?').bind(id).first();
@@ -133,24 +141,29 @@ async function countyApi(req,db,url){
 }
 let keys,expires=0;
 const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
-async function authorized(req,env){
- const {ACCESS_ISSUER:issuer,ACCESS_AUDIENCE:audience,DRIVER_EMAIL:email}=env;
- if(!issuer||!audience||!email)return false;
+async function requestRole(req,env){
+ const {ACCESS_ISSUER:issuer,ACCESS_AUDIENCE:audience,DRIVER_EMAIL:driver,READER_EMAIL:reader}=env;
+ if(!issuer||!audience||!driver)return null;
  try{
   const token=req.headers.get('Cf-Access-Jwt-Assertion')||'';
   const [header,payload,sig]=token.split('.');
   const unpack=x=>JSON.parse(new TextDecoder().decode(bytes(x)));
   const h=unpack(header),p=unpack(payload),now=Date.now()/1000;
-  if(h.alg!=='RS256'||p.iss!==issuer||!Array.isArray(p.aud)||!p.aud.includes(audience)||!(p.exp>now)||p.nbf>now||p.email?.toLowerCase()!==email.toLowerCase())return false;
+  if(h.alg!=='RS256'||p.iss!==issuer||!Array.isArray(p.aud)||!p.aud.includes(audience)||!(p.exp>now)||p.nbf>now)return null;
+  const email=typeof p.email==='string'&&p.email.trim().toLowerCase();
+  if(!email)return null;
+  const role=email===reader?.trim().toLowerCase()?'reader':email===driver.trim().toLowerCase()?'driver':null;
+  if(!role)return null;
   if(!keys||expires<Date.now()){
    const res=await fetch(issuer+'/cdn-cgi/access/certs');
-   if(!res.ok)return false;
+   if(!res.ok)return null;
    keys=(await res.json()).keys;expires=Date.now()+300000;
   }
   const jwk=keys.find(k=>k.kid===h.kid);
   const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
-  return crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(sig),new TextEncoder().encode(header+'.'+payload));
- }catch{return false}
+  const valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(sig),new TextEncoder().encode(header+'.'+payload));
+  return valid?role:null;
+ }catch{return null}
 }
 const clientScript=String.raw`(function client(){
  const exportButton=document.getElementById('btn-export');
@@ -241,19 +254,26 @@ const clientScript=String.raw`(function client(){
 })();`;
 export default {async fetch(req,env){
  const url=new URL(req.url);
- if(url.hostname!==env.PILOT_HOST||!await authorized(req,env))return new Response('Ingen tilgang',{status:403});
+ const role=url.hostname===env.PILOT_HOST?await requestRole(req,env):null;
+ if(!role)return new Response('Ingen tilgang',{status:403,headers:noStore});
+ if(role==='reader'&&req.method!=='GET')return empty(403);
  const headers={'Cache-Control':'no-store'};
  if(url.pathname==='/api/logg'||url.pathname.startsWith('/api/logg/')){
-  try{return await countyApi(req,env.DB,url)}catch(error){console.error('D1 request failed',error.name);return empty(503)}
+  try{return await countyApi(req,env.DB,url,role)}catch(error){console.error('D1 request failed',error.name);return empty(503)}
  }
  if(req.method!=='GET')return new Response(null,{status:405});
- const path=url.pathname==='/'?'index.html':url.pathname.slice(1);
- if(!['index.html','nsm-zones.geojson','mr-county-view.js'].includes(path)&&!/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path))return new Response(null,{status:404});
+ let path=url.pathname==='/'?'index.html':url.pathname.slice(1);
+ if(role==='reader'){
+  if(path==='index.html')path='mr-reader.html';
+  else if(path!=='mr-county-view.js')return empty(404);
+ }
+ if(role==='driver'&&!['index.html','nsm-zones.geojson','mr-county-view.js'].includes(path)&&!/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path))return new Response(null,{status:404});
  // Sonefilen fornyes av den daglige, validerte kildekontrollen på main.
  const source='https://raw.githubusercontent.com/oddhoe/kjorelogg/'+env.APP_REVISION+'/docs/';
  const assetUrl=path==='nsm-zones.geojson'?'https://raw.githubusercontent.com/oddhoe/kjorelogg/main/docs/nsm-zones.geojson':source+path;
  const res=await fetch(assetUrl);
  if(!res.ok)return new Response('Kilde utilgjengelig',{status:res.status});
+ if(path==='mr-reader.html')return new Response(res.body,{headers:{...noStore,'Content-Type':'text/html;charset=utf-8'}});
  const mime={js:'text/javascript',css:'text/css',png:'image/png',geojson:'application/geo+json'};
  if(path!=='index.html')return new Response(res.body,{headers:{...(path==='nsm-zones.geojson'?{'Cache-Control':'no-cache'}:{}),'Content-Type':mime[path.split('.').pop()]||'application/octet-stream'}});
  let html=await res.text();
