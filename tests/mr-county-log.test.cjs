@@ -1,0 +1,128 @@
+// Run against the packaged Worker or set MR_WORKER_PATH to a generated one.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {gzipSync, gunzipSync} = require('node:zlib');
+const {DatabaseSync} = require('node:sqlite');
+const worker = fs.readFileSync(process.env.MR_WORKER_PATH || path.join(__dirname, '../cloudflare/mr/worker.mjs'), 'utf8');
+const api = import('data:text/javascript;base64,' + Buffer.from(worker + '\nexport {countyApi};').toString('base64')).then(x => x.countyApi);
+const origin = 'https://county.example', MiB = 1024 * 1024;
+
+function sqliteBinding() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec('PRAGMA foreign_keys=ON');
+  // D1 returns BLOBs as byte arrays; BLOB bind accepts an ArrayBuffer.
+  function statement(query, args = []) {
+    const stmt = sql.prepare(query);
+    return {
+      bind(...values) { return statement(query, values.map(v => v instanceof ArrayBuffer ? new Uint8Array(v) : v)); },
+      first(column) { const row = stmt.get(...args); return column ? row?.[column] ?? null : row ?? null; },
+      run() { return {meta: {changes: stmt.run(...args).changes}}; }
+    };
+  }
+  return {sql, prepare: statement, batch(statements) {
+    sql.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = statements.map(s => s.run());
+      sql.exec('COMMIT');
+      return rows;
+    } catch (error) {
+      sql.exec('ROLLBACK');
+      throw error;
+    }
+  }};
+}
+function app() {
+  const db = sqliteBinding();
+  async function req(suffix, method = 'GET', headers = {}, body) {
+    const url = new URL('/api/logg' + suffix, origin);
+    const request = new Request(url, {method, headers: {Origin: origin, ...headers}, body});
+    return (await api)(request, db, url);
+  }
+  async function start(base, length) {
+    const res = await req('/upload','POST',{'X-Base-Version':String(base),'X-Compressed-Bytes':String(length)});
+    assert.equal(res.status, 201);
+    return res.json();
+  }
+  async function part(id,i,buffer) {
+    return req('/upload/'+id+'/'+i, 'PUT', {}, buffer.toString('base64'));
+  }
+  const finish = id => req('/upload/'+id+'/complete','POST');
+  return {db, req, start, part, finish};
+}
+test('legacy rows and legacy clients can read and save; empty and stale versions are handled', async () => {
+  const {req} = app(), zipped = gzipSync('tidligere logg');
+  assert.equal((await req('')).status,204);
+  const first = await req('', 'POST', {'X-Base-Version':'0'}, zipped);
+  assert.deepEqual(await first.json(), {version:1});
+  for (const endpoint of ['', '?parts=1']) {
+    const res = await req(endpoint);
+    assert.equal(res.headers.get('X-Version'),'1');
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()),zipped);
+  }
+  assert.equal((await req('', 'POST', {'X-Base-Version':'0'}, zipped)).status,409);
+  assert.equal((await req('/upload', 'POST', {'X-Base-Version':'0','X-Compressed-Bytes':'100'})).status,409);
+});
+test('staging stays private, partial, conflicting and interrupted writes never replace the committed version', async () => {
+  const {db,req,start,part,finish} = app();
+  const legacy = gzipSync('før'), a = gzipSync(crypto.randomBytes(MiB+20)), b = gzipSync(crypto.randomBytes(MiB+20));
+  await req('','POST',{'X-Base-Version':'0'},legacy);
+  const x=await start(1,a.length),y=await start(1,b.length);
+  assert.equal((await part(x.id,0,a.subarray(0,MiB))).status,204);
+  assert.equal((await part(x.id,0,a.subarray(0,MiB))).status,204);
+  assert.equal((await part(x.id,0,b.subarray(0,MiB))).status,422);
+  assert.equal((await req('/upload/'+x.id+'/0')).status,404);
+  assert.equal((await finish(x.id)).status,422);
+  assert.deepEqual(Buffer.from(await (await req('')).arrayBuffer()),legacy);
+  for (let i=0;i<2;i++) assert.equal((await part(y.id,i,b.subarray(i*MiB,(i+1)*MiB))).status,204);
+  assert.equal((await part(x.id,1,a.subarray(MiB))).status,204);
+  db.sql.exec("CREATE TRIGGER stop_publish BEFORE UPDATE OF published ON county_upload BEGIN SELECT RAISE(ABORT,'test interruption'); END");
+  await assert.rejects(finish(x.id),/interruption/);
+  assert.equal((await req('')).headers.get('X-Version'),'1');
+  db.sql.exec('DROP TRIGGER stop_publish');
+  const results = await Promise.all([finish(x.id),finish(y.id)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const [winner,bytes] = results[0].status===200 ? [x,a] : [y,b];
+  assert.deepEqual(await (await finish(winner.id)).json(),{version:2});
+  assert.deepEqual(Buffer.from(await (await req('')).arrayBuffer()),bytes);
+  assert.equal((await part(winner.id,1,Buffer.from('other'))).status,410);
+});
+test('30 MiB of incompressible bytes round-trip through bounded uploads, manifest reads and legacy binary download', async () => {
+  const {db,req,start,part,finish} = app();
+  const full = crypto.randomBytes(30*MiB), gzip = gzipSync(full,{level:1});
+  const {id,chunkBytes}=await start(0,gzip.length);
+  assert.ok(gzip.length>30*MiB);
+  for(let off=0,i=0;off<gzip.length;off+=chunkBytes,i++)
+    assert.equal((await part(id,i,gzip.subarray(off,off+chunkBytes))).status,204);
+  assert.equal((await finish(id)).status,200);
+  const result = await req('?parts=1'), manifest = await result.json();
+  assert.deepEqual(manifest,{id,size:gzip.length,chunkBytes:MiB});
+  const digest=crypto.createHash('sha256');
+  for(let i=0;i<Math.ceil(gzip.length/chunkBytes);i++){
+    const chunk=await req('/upload/'+id+'/'+i);
+    assert.equal(chunk.status,200);
+    digest.update(Buffer.from(await chunk.text(),'base64'));
+  }
+  assert.equal(digest.digest('hex'),crypto.createHash('sha256').update(gzip).digest('hex'));
+  const legacy = await (await req('')).arrayBuffer();
+  assert.deepEqual(gunzipSync(Buffer.from(legacy)), full);
+  assert.ok(db.sql.prepare('SELECT max(length(data)) AS n FROM county_part').get().n<2000000);
+});
+test('reject size, invalid part, missing origin and excess payload; discard expired staged rows only', async () => {
+  const {db,req,start,part,finish} = app(), zip = gzipSync('test');
+  assert.equal((await req('/upload','POST',{'X-Base-Version':'0','X-Compressed-Bytes':String(32*MiB+1)})).status,413);
+  assert.equal((await req('/upload','POST',{'Origin':'https://different.example'})).status,403);
+  const x=await start(0,zip.length), expired=await start(0,zip.length);
+  assert.equal((await req('/upload/'+x.id+'/0','PUT',{},'X'.repeat(4*Math.ceil(zip.length/3)))).status,400);
+  assert.equal((await req('/upload/'+x.id+'/0','PUT',{},'X'.repeat(1000))).status,413);
+  assert.equal((await part(x.id,1,zip)).status,400);
+  assert.equal((await part(expired.id,0,zip)).status,204);
+  assert.equal((await part(x.id,0,zip)).status,204);
+  await finish(x.id);
+  db.sql.exec('UPDATE county_upload SET created=0');
+  await start(1,zip.length);
+  assert.equal(db.sql.prepare('SELECT count(*) AS n FROM county_part').get().n,1);
+  assert.deepEqual(Buffer.from(await (await req('')).arrayBuffer()),zip);
+});

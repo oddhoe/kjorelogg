@@ -1,0 +1,255 @@
+const chunkBytes=1024*1024,maxBytes=32*chunkBytes,legacyMax=1800000;
+const noStore={'Cache-Control':'no-store'};
+const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{...noStore,...headers}});
+const empty=status=>new Response(null,{status,headers:noStore});
+const latestVersion='SELECT COALESCE(MAX(version),0) FROM county_log';
+const chunkPath=/^\/api\/logg\/upload\/([a-f0-9-]{36})\/(complete|0|[1-9][0-9]?)$/;
+function integerHeader(req,name){
+ const text=req.headers.get(name);
+ if(!text||!/^\d+$/.test(text))return null;
+ const n=Number(text);
+ return Number.isSafeInteger(n)&&n<Number.MAX_SAFE_INTEGER?n:null;
+}
+async function readLimited(req,limit){
+ if(Number(req.headers.get('Content-Length'))>limit)return null;
+ const reader=req.body?.getReader();
+ if(!reader)return new Uint8Array();
+ const data=new Uint8Array(limit);
+ let end=0;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)return data.subarray(0,end);
+   if(value.length>limit-end){await reader.cancel();return null}
+   data.set(value,end);end+=value.length;
+  }
+ }finally{reader.releaseLock()}
+}
+function decodePart(text){
+ if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
+ return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+}
+function validPart(text,bytes,index){
+ const padding=(3-bytes%3)%3;
+ return text.length===4*Math.ceil(bytes/3)&&(!padding||text.endsWith('='.repeat(padding)))
+  &&!(/[^a-zA-Z0-9+/]/).test(text.slice(0,text.length-padding))&&(index!==0||text.startsWith('H4sI'));
+}
+async function createCountyTables(db){
+ await db.batch([
+  db.prepare('CREATE TABLE IF NOT EXISTS county_log (version INTEGER PRIMARY KEY, saved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, body BLOB NOT NULL)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS county_upload (id TEXT PRIMARY KEY, base INTEGER NOT NULL, bytes INTEGER NOT NULL, parts INTEGER NOT NULL, published INTEGER, created INTEGER NOT NULL DEFAULT (unixepoch()))'),
+  db.prepare('CREATE TABLE IF NOT EXISTS county_part (id TEXT NOT NULL REFERENCES county_upload(id) ON DELETE CASCADE, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(id,part)) WITHOUT ROWID')
+ ]);
+}
+async function getPart(db,id,index){
+ return db.prepare('SELECT data FROM county_part WHERE id=? AND part=?').bind(id,index).first('data');
+}
+async function getCountyLog(db,manifest){
+ const row=await db.prepare('SELECT version,body FROM county_log ORDER BY version DESC LIMIT 1').first();
+ if(!row)return empty(204);
+ const headers={...noStore,'X-Version':String(row.version),'Content-Type':'application/octet-stream'};
+ if(typeof row.body!=='string')return new Response(new Uint8Array(row.body),{headers});
+ const id=row.body;
+ const upload=await db.prepare('SELECT bytes,parts FROM county_upload WHERE id=? AND published=?').bind(id,row.version).first();
+ if(!upload)return empty(500);
+ if(manifest)return json({id,size:upload.bytes,chunkBytes},200,{'X-Version':String(row.version)});
+ // Older clients expect the original gzip response. Read only one immutable part at a time.
+ let index=0;
+ const stream=new ReadableStream({async pull(controller){
+  const data=await getPart(db,id,index++);
+  if(!data)throw Error('Mangler en del av fylkesloggen.');
+  controller.enqueue(decodePart(data));
+  if(index===upload.parts)controller.close();
+ }});
+ return new Response(stream,{headers});
+}
+async function beginUpload(req,db){
+ const size=integerHeader(req,'X-Compressed-Bytes'),base=integerHeader(req,'X-Base-Version');
+ if(base===null||size===null||size<18)return empty(400);
+ if(size>maxBytes)return empty(413);
+ // Disconnected clients can leave staged parts. Only expired, unpublished uploads are removed.
+ await db.prepare('DELETE FROM county_upload WHERE id IN (SELECT id FROM county_upload WHERE published IS NULL AND created < unixepoch()-86400 LIMIT 4)').run();
+ const id=crypto.randomUUID();
+ const saved=await db.prepare('INSERT INTO county_upload(id,base,bytes,parts) SELECT ?,?,?,? WHERE ('+latestVersion+')=?')
+  .bind(id,base,size,Math.ceil(size/chunkBytes),base).run();
+ return saved.meta.changes?json({id,chunkBytes},201):empty(409);
+}
+async function putPart(req,db,upload,index){
+ if(upload.published!==null)return empty(410);
+ if(index>=upload.parts)return empty(400);
+ const bytes=Math.min(chunkBytes,upload.bytes-index*chunkBytes);
+ const raw=await readLimited(req,4*Math.ceil(bytes/3));
+ if(!raw)return empty(413);
+ const encoded=new TextDecoder().decode(raw);
+ if(!validPart(encoded,bytes,index))return empty(400);
+ const saved=await db.prepare('INSERT INTO county_part(id,part,data) SELECT id,?,? FROM county_upload WHERE id=? AND published IS NULL ON CONFLICT(id,part) DO NOTHING')
+  .bind(index,encoded,upload.id).run();
+ // Retrying a lost response is safe, but cannot replace an acknowledged part.
+ if(!saved.meta.changes&&(await getPart(db,upload.id,index))!==encoded)return empty(422);
+ return empty(204);
+}
+async function finishUpload(db,upload){
+ if(upload.published!==null)return json({version:upload.published});
+ const id=upload.id;
+ const [saved]=await db.batch([
+  db.prepare('INSERT INTO county_log(version,body) SELECT base+1,id FROM county_upload WHERE id=? AND published IS NULL AND base=('+latestVersion+') AND parts=(SELECT count(*) FROM county_part WHERE id=?)').bind(id,id),
+  db.prepare('UPDATE county_upload SET published=base+1 WHERE id=? AND published IS NULL AND EXISTS(SELECT 1 FROM county_log WHERE version=county_upload.base+1 AND body=county_upload.id)').bind(id)
+ ]);
+ if(saved.meta.changes)return json({version:upload.base+1});
+ const state=await db.prepare('SELECT published,('+latestVersion+') AS latest FROM county_upload WHERE id=?').bind(id).first();
+ if(!state)return empty(410);
+ if(state.published!==null)return json({version:state.published});
+ return empty(state.latest!==upload.base?409:422);
+}
+async function countyApi(req,db,url){
+ if(req.method!=='GET'&&req.headers.get('Origin')!==url.origin)return empty(403);
+ await createCountyTables(db);
+ if(url.pathname==='/api/logg'){
+  if(req.method==='GET')return getCountyLog(db,url.searchParams.get('parts')==='1');
+  if(req.method!=='POST')return empty(405);
+  // Compatibility with the previously deployed single-request client.
+  const base=integerHeader(req,'X-Base-Version');
+  if(base===null)return empty(400);
+  const raw=await readLimited(req,legacyMax);
+  if(!raw)return empty(413);
+  if(raw.length<18||raw[0]!==31||raw[1]!==139||raw[2]!==8)return empty(400);
+  const result=await db.prepare('INSERT INTO county_log(version,body) SELECT ?,? WHERE ('+latestVersion+')=?')
+   .bind(base+1,raw.slice().buffer,base).run();
+  return result.meta.changes?json({version:base+1}):empty(409);
+ }
+ if(url.pathname==='/api/logg/upload')return req.method==='POST'?beginUpload(req,db):empty(405);
+ const match=url.pathname.match(chunkPath);
+ if(!match)return empty(404);
+ const [,id,part]=match;
+ const upload=await db.prepare('SELECT id,base,bytes,parts,published FROM county_upload WHERE id=?').bind(id).first();
+ if(!upload)return empty(404);
+ if(part==='complete')return req.method==='POST'?finishUpload(db,upload):empty(405);
+ const index=Number(part);
+ if(req.method==='PUT')return putPart(req,db,upload,index);
+ if(req.method!=='GET')return empty(405);
+ if(upload.published===null||index>=upload.parts)return empty(404);
+ const data=await getPart(db,id,index);
+ return data?new Response(data,{headers:{...noStore,'Content-Type':'text/plain'}}):empty(500);
+}
+let keys,expires=0;
+const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+async function authorized(req,env){
+ const {ACCESS_ISSUER:issuer,ACCESS_AUDIENCE:audience,DRIVER_EMAIL:email}=env;
+ if(!issuer||!audience||!email)return false;
+ try{
+  const token=req.headers.get('Cf-Access-Jwt-Assertion')||'';
+  const [header,payload,sig]=token.split('.');
+  const unpack=x=>JSON.parse(new TextDecoder().decode(bytes(x)));
+  const h=unpack(header),p=unpack(payload),now=Date.now()/1000;
+  if(h.alg!=='RS256'||p.iss!==issuer||!Array.isArray(p.aud)||!p.aud.includes(audience)||!(p.exp>now)||p.nbf>now||p.email?.toLowerCase()!==email.toLowerCase())return false;
+  if(!keys||expires<Date.now()){
+   const res=await fetch(issuer+'/cdn-cgi/access/certs');
+   if(!res.ok)return false;
+   keys=(await res.json()).keys;expires=Date.now()+300000;
+  }
+  const jwk=keys.find(k=>k.kid===h.kid);
+  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  return crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(sig),new TextEncoder().encode(header+'.'+payload));
+ }catch{return false}
+}
+function client(){
+ const exportButton=document.getElementById('btn-export');
+ const versionKey='kjorelogg_mr_base_version',maxBytes=32*1024*1024;
+ let busy=false,baseVersion='0';
+ try{baseVersion=localStorage.getItem(versionKey)||'0'}catch(e){}
+ function remember(version){
+  baseVersion=String(version);
+  try{localStorage.setItem(versionKey,baseVersion)}catch(e){}
+ }
+ function action(label,fn){
+  const el=document.createElement('button');el.className=exportButton.className;el.textContent=label;
+  exportButton.parentNode.insertBefore(el,exportButton);
+  el.onclick=async()=>{
+   if(busy||!_appReady)return;
+   busy=true;
+   try{await fn(message=>{el.textContent=message})}catch(e){alert(e.message)}finally{busy=false;el.textContent=label}
+  };
+ }
+ async function request(path,init={}){
+  const res=await fetch('/api/logg'+path,{...init,redirect:'error',cache:'no-store'});
+  if(res.status===409)throw Error('Nyere fylkeslogg finnes. Eksporter lokale endringer før du henter fylkesloggen.');
+  if(res.status===413)throw Error('Loggen overskrider pilotens grense på 32 MiB komprimert. Eksporter GeoJSON lokalt.');
+  if(!res.ok)throw Error('Cloudflare svarte '+res.status+'. Lokale registreringer er beholdt.');
+  return res;
+ }
+ function encode(blob){
+  return new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result.split(',')[1]);
+   reader.onerror=()=>reject(reader.error);
+   reader.readAsDataURL(blob);
+  });
+ }
+ function decode(text){
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
+  return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+ }
+ action('Lagre fylkeslogg i MR',async progress=>{
+  if(gps.watching)throw Error('Stopp GPS før du lagrer fylkesloggen.');
+  progress('Forbereder fylkesloggen …');
+  await flushPendingIdbWrites();
+  const data=await exportAppData(true);
+  const body=await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  if(body.size>maxBytes)throw Error('Fylkesloggen er større enn 32 MiB komprimert. Eksporter GeoJSON lokalt.');
+  const start=await request('/upload',{method:'POST',headers:{'X-Base-Version':baseVersion,'X-Compressed-Bytes':String(body.size)}});
+  const {id,chunkBytes}=await start.json(),path='/upload/'+id;
+  const parts=Math.ceil(body.size/chunkBytes);
+  for(let i=0;i<parts;i++){
+   progress('Lagrer del '+(i+1)+' av '+parts+' …');
+   const part=await encode(body.slice(i*chunkBytes,(i+1)*chunkBytes));
+   await request(path+'/'+i,{method:'PUT',headers:{'Content-Type':'text/plain'},body:part});
+  }
+  const result=await request(path+'/complete',{method:'POST'});
+  remember((await result.json()).version);alert('Fylkesloggen er lagret i MR.');
+ });
+ action('Hent fylkeslogg fra MR',async progress=>{
+  if(gps.watching)throw Error('Stopp GPS før du henter fylkesloggen.');
+  const res=await request('?parts=1');
+  if(res.status===204){alert('MR-databasen har ingen lagret fylkeslogg ennå.');return}
+  if(!confirm('Hente lagret fylkeslogg til denne enheten? Eksporter først lokale kjøringer du vil beholde.'))return;
+  let compressed=res.body;
+  if(res.headers.get('Content-Type')?.startsWith('application/json')){
+   const {id,size,chunkBytes}=await res.json(),parts=[];
+   if(!Number.isSafeInteger(size)||size<18||size>maxBytes||chunkBytes!==1048576)throw Error('Ugyldig størrelse på fylkesloggen.');
+   const count=Math.ceil(size/chunkBytes);
+   for(let i=0;i<count;i++){
+    progress('Henter del '+(i+1)+' av '+count+' …');
+    const part=decode(await (await request('/upload/'+id+'/'+i)).text());
+    if(part.length!==Math.min(chunkBytes,size-i*chunkBytes))throw Error('Nedlastingen av fylkesloggen er ufullstendig.');
+    parts.push(part);
+   }
+   compressed=new Blob(parts).stream();
+  }
+  const blob=await new Response(compressed.pipeThrough(new DecompressionStream('gzip'))).blob();
+  await importAppDataFromFile(blob);remember(res.headers.get('X-Version'));alert('Fylkesloggen er hentet.');
+ });
+}
+const clientScript='('+client.toString()+')();';
+export default {async fetch(req,env){
+ const url=new URL(req.url);
+ if(url.hostname!==env.PILOT_HOST||!await authorized(req,env))return new Response('Ingen tilgang',{status:403});
+ const headers={'Cache-Control':'no-store'};
+ if(url.pathname==='/api/logg'||url.pathname.startsWith('/api/logg/')){
+  try{return await countyApi(req,env.DB,url)}catch(error){console.error('D1 request failed',error.name);return empty(503)}
+ }
+ if(req.method!=='GET')return new Response(null,{status:405});
+ const path=url.pathname==='/'?'index.html':url.pathname.slice(1);
+ if(!['index.html','nsm-zones.geojson'].includes(path)&&!/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path))return new Response(null,{status:404});
+ // Sonefilen fornyes av den daglige, validerte kildekontrollen på main.
+ const source='https://raw.githubusercontent.com/oddhoe/kjorelogg/'+env.APP_REVISION+'/docs/';
+ const assetUrl=path==='nsm-zones.geojson'?'https://raw.githubusercontent.com/oddhoe/kjorelogg/main/docs/nsm-zones.geojson':source+path;
+ const res=await fetch(assetUrl);
+ if(!res.ok)return new Response('Kilde utilgjengelig',{status:res.status});
+ const mime={js:'text/javascript',css:'text/css',png:'image/png',geojson:'application/geo+json'};
+ if(path!=='index.html')return new Response(res.body,{headers:{...(path==='nsm-zones.geojson'?{'Cache-Control':'no-cache'}:{}),'Content-Type':mime[path.split('.').pop()]||'application/octet-stream'}});
+ let html=await res.text();
+ const markers=['async function exportAppData(){',' const ts=new Date(),fileName=`kjorelogg-fremdrift-backup-','bootApp().then('];
+ if(!markers.every(m=>html.split(m).length===2))return new Response('Ukjent appversjon',{status:503});
+ html=html.replace(markers[0],'async function exportAppData(forCloud=false){').replace(markers[1],' if(forCloud)return payload;\n'+markers[1]).replace(markers[2],()=> clientScript+'\n'+markers[2]);
+ return new Response(html,{headers:{...headers,'Content-Type':'text/html;charset=utf-8'}});
+}};

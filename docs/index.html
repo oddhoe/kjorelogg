@@ -54,7 +54,7 @@ if(!window.L){
 .nsm-status [hidden]{display:none!important}
 .nsm-status :focus-visible{outline:2px solid #fff;outline-offset:-3px}
 @media(max-height:500px){.nsm-status{top:6px;right:8px;font-size:11px}.nsm-status>summary{min-height:36px;font-size:12px}}
-</style></head><body><div id="app"><div class="top-bar"><div><div class="label" id="hdr-label">Vegmåling · V 27.0.2</div><h1 id="hdr-title">Kjørelogg</h1><div class="sub" id="hdr-sub">Klar</div></div><div class="top-actions"><button class="menu-btn" id="menu-btn" title="Meny">⋯</button></div></div><div id="top-menu"><button class="menu-item" id="btn-refreshcenter">🔄 Oppdater området</button><div class="menu-sep"></div><div class="menu-section-title">Vegkategorier</div><div class="menu-cat-wrap"><button class="cat-chip" data-cat="E">EV</button> <button class="cat-chip" data-cat="EGSV">EV-GSV</button> <button class="cat-chip" data-cat="R">RV</button> <button class="cat-chip" data-cat="RGSV">RV-GSV</button> <button class="cat-chip active" data-cat="F">FV</button> <button class="cat-chip" data-cat="FGSV">FV-GSV</button> <button class="cat-chip" data-cat="K">KV</button> <button class="cat-chip" data-cat="KGSV">KV-GSV</button> <div id="kgsv-langs-wrap" style="display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:4px;border-top:1px solid rgba(255,255,255,.1);margin-top:2px"><button class="kgsv-langs-btn" data-langs="F">langs FV</button><button class="kgsv-langs-btn" data-langs="E">langs EV</button><button class="kgsv-langs-btn" data-langs="R">langs RV</button></div><button class="cat-mini" id="cat-all">Alle</button> <button class="cat-mini" id="cat-none">Ingen</button></div><div class="menu-sep"></div><button class="menu-item" id="btn-export">📤 Eksporter</button> <button class="menu-item" id="btn-restoresnap">⏪ Gjenopprett fra snapshot</button> <button class="menu-item" id="btn-exportgpx">🛰 Eksporter GPX-spor</button> <button class="menu-item" id="btn-import">📥 Importer fremdrift</button>
+</style></head><body><div id="app"><div class="top-bar"><div><div class="label" id="hdr-label">Vegmåling · V 27.0.3</div><h1 id="hdr-title">Kjørelogg</h1><div class="sub" id="hdr-sub">Klar</div></div><div class="top-actions"><button class="menu-btn" id="menu-btn" title="Meny">⋯</button></div></div><div id="top-menu"><button class="menu-item" id="btn-refreshcenter">🔄 Oppdater området</button><div class="menu-sep"></div><div class="menu-section-title">Vegkategorier</div><div class="menu-cat-wrap"><button class="cat-chip" data-cat="E">EV</button> <button class="cat-chip" data-cat="EGSV">EV-GSV</button> <button class="cat-chip" data-cat="R">RV</button> <button class="cat-chip" data-cat="RGSV">RV-GSV</button> <button class="cat-chip active" data-cat="F">FV</button> <button class="cat-chip" data-cat="FGSV">FV-GSV</button> <button class="cat-chip" data-cat="K">KV</button> <button class="cat-chip" data-cat="KGSV">KV-GSV</button> <div id="kgsv-langs-wrap" style="display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:4px;border-top:1px solid rgba(255,255,255,.1);margin-top:2px"><button class="kgsv-langs-btn" data-langs="F">langs FV</button><button class="kgsv-langs-btn" data-langs="E">langs EV</button><button class="kgsv-langs-btn" data-langs="R">langs RV</button></div><button class="cat-mini" id="cat-all">Alle</button> <button class="cat-mini" id="cat-none">Ingen</button></div><div class="menu-sep"></div><button class="menu-item" id="btn-export">📤 Eksporter</button> <button class="menu-item" id="btn-restoresnap">⏪ Gjenopprett fra snapshot</button> <button class="menu-item" id="btn-exportgpx">🛰 Eksporter GPX-spor</button> <button class="menu-item" id="btn-import">📥 Importer fremdrift</button>
 <button class="menu-item" id="btn-import-asphalt">🛣 Importer asfaltplan Excel</button>
 <button class="menu-item" id="btn-clear-asphalt">🧹 Fjern asfaltplan</button><div class="menu-sep"></div><button class="menu-item" id="btn-offline">💾 Offline-cache</button> <button class="menu-item" id="btn-offlinemode">✈️ Offline-modus AV</button> <button class="menu-item" id="btn-datasaver">💾 Datasparing PÅ</button> <button class="menu-item" id="btn-backgroundgps">📍 Bakgrunns-GPS PÅ</button> <button class="menu-item" id="btn-sideanlegg">🅿️ Sideanlegg AV</button> <button class="menu-item" id="btn-ramper">🔀 Ramper AV</button> <button class="menu-item" id="btn-cleansideanlegg">🧹 Rens sideanlegg fra historikk</button> <button class="menu-item" id="btn-repairgeom">🔧 Reparer geometri</button> <button class="menu-item" id="btn-repairdir">🔄 Korriger retning</button> <button class="menu-item" id="btn-manualcenter">📍 Sett manuell kartmarkør</button> <button class="menu-item" id="btn-clearmanual">🧹 Fjern manuell markør</button>  <div class="menu-sep"></div><button class="menu-item" onclick="resetAll()">🗑 Nullstill</button></div><input type="file" id="import-file" class="hidden-file" accept="application/json,.json,.geojson">
 <input type="file" id="asphalt-file" class="hidden-file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"><div class="gps-sticky"><div id="gps-ui"></div></div><div class="tab-bar"><button class="tab active" data-tab="overview">Oversikt</button> <button class="tab" data-tab="table">Tabell</button> <button class="tab" data-tab="map">🗺 Kart</button> <button class="tab" data-tab="progress">📊 Fremdrift</button></div><div class="content active" id="tab-overview"><div id="secure-warning" class="notice" style="display:none">GPS krever normalt HTTPS eller localhost.</div><div id="overview-tools"><div class="ov-row"><label class="ov-field"><span>Radius</span> <input id="radius" type="number" min="1" max="100" step="1" value="10"></label> <label class="ov-field"><span>Fylke</span> <select id="fylke"><option value="">Fylke fra posisjon</option><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></label> <button id="refresh" class="ov-btn ov-primary">Oppdater</button></div></div><div id="message-area"></div><div class="stats-bar"><div class="stats-inner"><div class="prog-row"><div class="prog-bar"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div><div class="stat-text" id="stat-text">0 · 0 km</div></div></div></div><div id="road-list"><div class="loading">Ingen data ennå.</div></div></div><div class="content" id="tab-table"><div class="table-controls"><input id="table-filter" placeholder="Filtrer veg / segment..."> <select id="table-sort"><option value="dist-asc">Avstand (nærmest)</option><option value="veg-asc">Veg (A–Å)</option><option value="veg-desc">Veg (Å–A)</option><option value="len-desc">Lengde (lengst)</option><option value="len-asc">Lengde (kortest)</option><option value="dist-desc">Avstand (lengst)</option></select> <button id="table-select-all" class="table-btn sel">☑️ Velg alle</button>  <button id="table-set-done" class="table-btn done">✅ Sett ferdig</button> <button id="table-set-skip" class="table-btn clear">⛔ Kjøres ikke</button> <button id="table-clear-selection" class="table-btn clear">↩ Nullstill valg</button></div><div class="table-wrap"><table id="road-table"><thead><tr><th>Kat</th><th>Veg</th><th>Segment</th><th>Lengde km</th><th>Avstand m</th><th>Rute</th></tr></thead><tbody></tbody></table></div></div><div class="content" id="tab-map"><details id="nsm-status" class="nsm-status" data-level="info">
@@ -137,8 +137,10 @@ const MAP_VIEW_PAD_RATIO=0.45,MAP_GPS_MAX_ROADS=550;
 const IDB_NAME='nvdb_tiles',IDB_STORE='tiles',IDB_META_STORE='appdata',IDB_SNAPSHOT_STORE='progress_snapshots',IDB_VER=3;let _idb=null;
 const PROGRESS_IDB_KEY='__kjorelogg_progress_state_v3';
 const PROGRESS_META_STORE='mr_veg_progress_meta_v3';
+const IMPORT_RECOVERY_KEY='mr_veg_import_recovery_v1',IMPORT_RECEIPT_KEY='__kjorelogg_import_receipt_v1';
+let _importBusy=false,_preparingImport=false,_importRecovery=null;
 const PROGRESS_SNAPSHOT_DEBOUNCE_MS=5000;
-const EXPORT_RESERVED_APPDATA_KEYS=new Set([STORE,GEOM_STORE,LEGACY_GEOM,DIR_STORE,ROUTE_STORE,'mr_veg_day_plan_v1',COMMENT_STORE,ASPHALT_PLAN_STORE,PROGRESS_IDB_KEY,PROGRESS_META_STORE,SETTINGS_STORE]);
+const EXPORT_RESERVED_APPDATA_KEYS=new Set([STORE,GEOM_STORE,LEGACY_GEOM,DIR_STORE,ROUTE_STORE,'mr_veg_day_plan_v1',COMMENT_STORE,ASPHALT_PLAN_STORE,PROGRESS_IDB_KEY,PROGRESS_META_STORE,SETTINGS_STORE,IMPORT_RECEIPT_KEY]);
 let _progressSaveTimer=null,_flushAllPromise=null,_lastHiddenFlushTs=0;
 let _appReady=false,_dataGeneration=0,roadFilterRevision=0;
 const _hydratedStoreKeys=new Set(),_storageFailures=new Map();
@@ -148,7 +150,7 @@ const FYLKER=[
 {id:'34',name:'Innlandet'},{id:'39',name:'Vestfold'},{id:'40',name:'Telemark'},{id:'42',name:'Agder'},
 {id:'11',name:'Rogaland'},{id:'46',name:'Vestland'},{id:'15',name:'Møre og Romsdal'},{id:'50',name:'Trøndelag'},
 {id:'18',name:'Nordland'},{id:'55',name:'Troms'},{id:'56',name:'Finnmark'}];
-const APP_VERSION='V 27.0.2';
+const APP_VERSION='V 27.0.3';
 
 const FYLKE_BBOX={
 '31':[10.45,58.75,12.10,59.85],'32':[10.15,59.35,12.25,60.60],'3':[10.45,59.75,11.00,60.05],
@@ -162,7 +164,8 @@ function currentProfile(){return settings.dataSaver?DATA_SAVER_ON:DATA_SAVER_OFF
 function getReloadDistKm(radiusKm){return Math.min(currentProfile().reloadDistKm,radiusKm/2)}
 function esc(s){return String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")}
 function setMessage(t,type='notice'){
- const failure=_storageFailures.size?'Lagring er ikke bekreftet. Behold appen åpen og eksporter en sikkerhetskopi.':'';
+ const reason=[..._storageFailures.values()].find(entry=>entry.reason)?.reason;
+ const failure=_storageFailures.size?`Lagring er ikke bekreftet. ${reason?reason+'. ':''}Behold appen åpen og eksporter en sikkerhetskopi.`:'';
  document.getElementById('message-area').innerHTML=(failure?`<div class="error" role="alert">${esc(failure)}</div>`:'')+(t?`<div class="${type}">${esc(t)}</div>`:'');
 }
 function headingToCompass(h){const dirs=['N','NØ','Ø','SØ','S','SV','V','NV'];return dirs[Math.round(h/45)%8]}
@@ -351,9 +354,11 @@ function trackIdbWrite(key,writer){
   let ok=true;
   while(_pendingStoreWrites.has(key)){
    const next=_pendingStoreWrites.get(key);_pendingStoreWrites.delete(key);
-   try{ok=!!await next()}catch(e){ok=false;console.warn('Lagring feilet',key,e)}
+   let reason='';
+   try{ok=!!await next()}catch(e){ok=false;reason=storageErrorText(e).replace(/[.!]+$/,'');console.warn('Lagring feilet',key,e)}
+   if(key===PROGRESS_IDB_KEY){if(!ok)console.warn('Ekstra fremdriftskopi ble ikke lagret');continue}
    if(ok){const hadFailure=_storageFailures.delete(key);if(hadFailure)setMessage('')}
-   else{_storageFailures.set(key,next);setMessage('')}
+   else{_storageFailures.set(key,{writer:next,reason});setMessage('')}
   }
   if(_idbWritePromises.get(key)===p)_idbWritePromises.delete(key);
   return ok;
@@ -362,7 +367,7 @@ function trackIdbWrite(key,writer){
  return p;
 }
 async function flushPendingIdbWrites(){
- for(const [key,writer] of _storageFailures)if(!_idbWritePromises.has(key))trackIdbWrite(key,writer);
+ for(const [key,{writer}] of _storageFailures)if(!_idbWritePromises.has(key))trackIdbWrite(key,writer);
  while(_idbWritePromises.size){
   await Promise.all([..._idbWritePromises.values()]);
  }
@@ -376,6 +381,16 @@ function persistJsonToLocalFallback(key,obj,opt={}){
  return false;
 }
 function persistJsonStore(key,obj,opt={}){
+ if(_preparingImport)return true;
+ if(_importRecovery){
+  // The recovery record is authoritative until all stores migrate together.
+  trackIdbWrite(IMPORT_RECOVERY_KEY,()=>withImportLock(async()=>{
+   const generation=_importRecovery?.generation,manifest=readImportManifest();
+   if(!manifest||manifest.generation!==generation||await consumedImport(generation))throw new Error('Importkopien er endret i en annen fane');
+   return writeImportRecovery(progressSnapshot(),_importRecovery.extras,newImportGeneration(),!!manifest.pointer,manifest);
+  }));
+  return true;
+ }
  // v2.0.46: IDB er sannhetskilden for alle store data. localStorage brukes kun for små settings
  // (opt.smallSetting=true). Dette eliminerer race condition der iOS jetsam-kill mellom localStorage
  // og IDB skriving kunne etterlate localStorage med delvis/foreldet data som overskrev god IDB-data
@@ -389,13 +404,13 @@ function persistJsonStore(key,obj,opt={}){
   }).catch(e=>{
    console.warn('IndexedDB-lagring feilet for',key,e);
    persistJsonToLocalFallback(key+'__recovery',{value:obj,ts:Date.now()},opt);
-   return false;
+   throw e;
   });
   trackIdbWrite(key,write);
   return true;
  }
  const ok=persistJsonToLocalFallback(key,obj,opt);
- if(ok)_storageFailures.delete(key);else{_storageFailures.set(key,()=>persistJsonToLocalFallback(key,obj,opt));setMessage('')}
+ if(ok)_storageFailures.delete(key);else{_storageFailures.set(key,{writer:()=>persistJsonToLocalFallback(key,obj,opt),reason:'Nettleserens lokale lager tok ikke imot dataene'});setMessage('')}
  return ok;
 }
 function applyStatusStateObject(d){
@@ -436,6 +451,7 @@ function progressSnapshot(){
  return{version:25,ts:Date.now(),state:{driven:[...drivenKeys],oneWay:[...oneWayKeys],skip:[...skipKeys],deletedGeom:[...deletedGeomKeys]},directionState,routeLog,geomCache,roadComments,asphaltPlan};
 }
 function touchProgressPersistence(){
+ if(_preparingImport||_importRecovery)return;
  const ts=Date.now();
  try{localStorage.setItem(PROGRESS_META_STORE,String(ts))}catch(e){}
  scheduleProgressIDBSave();
@@ -448,7 +464,7 @@ function scheduleProgressIDBSave(){
 }
 function cancelProgressSnapshotTimer(){if(_progressSaveTimer){clearTimeout(_progressSaveTimer);_progressSaveTimer=null}}
 async function saveProgressSnapshotToIDB(){
- if(!HAS_INDEXED_DB)return false;
+ if(!HAS_INDEXED_DB||_importRecovery)return false;
  return trackIdbWrite(PROGRESS_IDB_KEY,()=>idbSetAppData(PROGRESS_IDB_KEY,progressSnapshot()));
 }
 async function loadProgressSnapshotFromIDB(){
@@ -503,12 +519,14 @@ async function flushAllPendingWritesNow({snapshot=true,forceStores=true}={}){
  cancelProgressSnapshotTimer();
  const pending=(async()=>{
   if(!await flushPendingIdbWrites())return false;
-  return snapshot&&HAS_INDEXED_DB?saveProgressSnapshotToIDB():true;
+  if(snapshot&&HAS_INDEXED_DB&&!_importRecovery)await saveProgressSnapshotToIDB();
+  return true;
  })();
  _flushAllPromise=pending;
  try{return await pending}finally{if(_flushAllPromise===pending)_flushAllPromise=null}
 }
 function flushForAppHidden(){
+ if(_importBusy)return;
  flushRouteWritesNow();cancelProgressSnapshotTimer();
  if(Date.now()-_lastHiddenFlushTs<1500)return;
  _lastHiddenFlushTs=Date.now();
@@ -540,14 +558,19 @@ async function hydrateLargeStoresFromIDB(){
 }
 async function loadPersistentAppState(){
  loadState();loadDirectionState();loadRouteLog();loadGeomCache();loadRoadComments();loadAsphaltPlan();
- await hydrateLargeStoresFromIDB();
- await loadProgressSnapshotFromIDB();
- syncAsphaltPlanToProgressCache();
+ const restored=await withImportLock(restoreImportRecovery);
+ if(!restored){
+  await hydrateLargeStoresFromIDB();
+  await loadProgressSnapshotFromIDB();
+ }
+ const restoredState=restored?JSON.stringify(progressSnapshot().state):null;
+ const changedPlan=syncAsphaltPlanToProgressCache();
  rebuildStatusSetsFromDirections();
- applyAutomaticFerrySkips(Object.values(geomCache),{save:false});
+ const ferry=applyAutomaticFerrySkips(Object.values(geomCache),{save:false});
+ if(restored&&!changedPlan&&!ferry.checked&&restoredState===JSON.stringify(progressSnapshot().state))return;
  // persistJsonStore fjerner hver lokal kopi først når IndexedDB har bekreftet skrivingen.
  saveState();saveDirectionState();saveRouteLog();saveGeomCache();saveRoadComments();saveAsphaltPlan();
- if(await flushPendingIdbWrites() && HAS_INDEXED_DB){
+ if(await flushPendingIdbWrites() && HAS_INDEXED_DB && !_importRecovery){
   safeLocalRemove(LEGACY_GEOM);
   if(!settings.settingsVersion||settings.settingsVersion<7){settings.settingsVersion=7;saveSettings()}
  }
@@ -1531,24 +1554,128 @@ function cacheGeomForTrackedRoads(list,{completeCounty=false,county='',categoryK
 
 /* ───────────────────── IDB CACHE ───────────────────── */
 let _idbOpenPromise=null;
+function openAppDatabase(version){
+ const stores=[IDB_STORE,IDB_META_STORE,IDB_SNAPSHOT_STORE];
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(IDB_NAME,version);
+  let blocked=false;
+  req.onupgradeneeded=()=>{
+   // Vi eier v3. V4 kan allerede finnes fra synkpiloten og har egne ekstra lagre.
+   if(blocked||version!==IDB_VER){req.transaction.abort();return}
+   for(const name of stores)if(!req.result.objectStoreNames.contains(name))req.result.createObjectStore(name);
+  };
+  req.onblocked=()=>{
+   blocked=true;
+   reject(new Error('En annen Kjørelogg-fane holder databasen åpen. Lukk den og prøv igjen.'));
+  };
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const db=req.result;
+   if(blocked){db.close();return}
+   if(!stores.every(name=>db.objectStoreNames.contains(name))){
+    db.close();
+    reject(new Error('Den lokale databasen mangler et nødvendig lager.'));
+    return;
+   }
+   db.onversionchange=()=>{db.close();if(_idb===db)_idb=null};
+   db.onclose=()=>{if(_idb===db)_idb=null};
+   _idb=db;resolve(db);
+  };
+ });
+}
 function openIDB(){
  if(!HAS_INDEXED_DB)return Promise.reject(new Error('IndexedDB er ikke tilgjengelig'));
  if(_idb)return Promise.resolve(_idb);
  if(_idbOpenPromise)return _idbOpenPromise;
- _idbOpenPromise=new Promise((res,rej)=>{
-  const req=indexedDB.open(IDB_NAME,IDB_VER);
-  req.onupgradeneeded=()=>{const db=req.result;for(const name of [IDB_STORE,IDB_META_STORE,IDB_SNAPSHOT_STORE])if(!db.objectStoreNames.contains(name))db.createObjectStore(name)};
-  req.onsuccess=()=>{
-   const db=req.result;_idb=db;
-   db.onversionchange=()=>{db.close();if(_idb===db)_idb=null};
-   db.onclose=()=>{if(_idb===db)_idb=null};
-   res(db);
-  };
-  req.onerror=()=>rej(req.error);
-  req.onblocked=()=>setMessage('Lukk andre Kjørelogg-faner for å åpne databasen.','notice');
+ _idbOpenPromise=openAppDatabase(IDB_VER).catch(error=>{
+  if(error?.name==='VersionError')return openAppDatabase(4);
+  throw error;
  }).finally(()=>{_idbOpenPromise=null});
  return _idbOpenPromise;
 }
+/* Store immutable recovery files before the caller commits its small active-generation marker. */
+const LARGE_PROGRESS_STORE='kjorelogg-private-progress-v1';
+function validateLargeProgressPointer(pointer){
+ if(!pointer||!['opfs','cache'].includes(pointer.backend)||typeof pointer.id!=='string'||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pointer.id)||
+    !['json','gzip'].includes(pointer.format)||!Number.isSafeInteger(pointer.bytes)||pointer.bytes<1||
+    typeof pointer.sha256!=='string'||!/^[0-9a-f]{64}$/.test(pointer.sha256)){
+  throw new Error('Ugyldig peker til lokal reservekopi');
+ }
+}
+async function largeProgressDirectory(create){
+ const root=await navigator.storage.getDirectory();
+ return root.getDirectoryHandle(LARGE_PROGRESS_STORE,{create});
+}
+function largeProgressCacheUrl(pointer){
+ return new URL('/__kjorelogg_private_recovery__/'+pointer.id,location.origin).href;
+}
+async function largeProgressDigest(blob){
+ const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+ return Array.from(new Uint8Array(hash),value=>value.toString(16).padStart(2,'0')).join('');
+}
+async function verifiedLargeProgressBlob(pointer){
+ validateLargeProgressPointer(pointer);
+ let blob;
+ if(pointer.backend==='opfs'){
+  const directory=await largeProgressDirectory(false);
+  const file=await directory.getFileHandle(pointer.id);
+  blob=await file.getFile();
+ }else{
+  const cache=await caches.open(LARGE_PROGRESS_STORE);
+  const response=await cache.match(largeProgressCacheUrl(pointer));
+  if(!response)throw new Error('Finner ikke lokal reservekopi');
+  blob=await response.blob();
+ }
+ if(blob.size!==pointer.bytes||await largeProgressDigest(blob)!==pointer.sha256)throw new Error('Reservekopien bestod ikke kontroll etter lesing');
+ return blob;
+}
+async function readLargeProgressCopy(pointer){
+ const blob=await verifiedLargeProgressBlob(pointer);
+ const text=pointer.format==='gzip'?await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text():await blob.text();
+ return JSON.parse(text);
+}
+async function pruneLargeProgressCopy(pointer){
+ validateLargeProgressPointer(pointer);
+ if(pointer.backend==='opfs'){
+  try{await (await largeProgressDirectory(false)).removeEntry(pointer.id)}
+  catch(e){if(e?.name!=='NotFoundError')throw e}
+ }else{
+  const cache=await caches.open(LARGE_PROGRESS_STORE);
+  await cache.delete(largeProgressCacheUrl(pointer));
+ }
+}
+async function writeLargeProgressCopy(value){
+ let blob=new Blob([JSON.stringify(value)],{type:'application/json'}),format='json';
+ if(typeof CompressionStream==='function'&&typeof DecompressionStream==='function'){
+  // Use the uncompressed record if this browser exposes streams without gzip support.
+  try{blob=await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob();format='gzip'}catch{}
+ }
+ const id=crypto.randomUUID(),bytes=blob.size,sha256=await largeProgressDigest(blob),errors=[];
+ for(const backend of ['opfs','cache']){
+  const pointer={backend,id,bytes,sha256,format};
+  try{
+   if(backend==='opfs'){
+    const directory=await largeProgressDirectory(true);
+    const file=await directory.getFileHandle(id,{create:true});
+    const writer=await file.createWritable();
+    try{await writer.write(blob);await writer.close()}
+    catch(e){try{await writer.abort()}catch{}throw e}
+   }else{
+    const cache=await caches.open(LARGE_PROGRESS_STORE);
+    await cache.put(largeProgressCacheUrl(pointer),new Response(blob));
+   }
+   await verifiedLargeProgressBlob(pointer);
+   return pointer;
+  }catch(e){
+   errors.push((backend==='opfs'?'Filsystem':'Nettlesercache')+': '+(e?.name||'lagringsfeil'));
+   // Only this attempt owns this filename. Leave every prior generation in place.
+   try{await pruneLargeProgressCopy(pointer)}catch{}
+  }
+ }
+ throw new Error('Kunne ikke bekrefte stor lokal reservekopi ('+errors.join(', ')+').');
+}
+
 function roadTileForArea(lat,lon,radiusKm,fylke,keys=activeRoadFilterKeys()){
  // Navnet og NVDB-utsnittet skal beskrive samme område for alle posisjoner i ruten.
  const stepKm=Math.min(2,radiusKm/5),step=stepKm/111.32;
@@ -1800,14 +1927,6 @@ async function exportAppDataStore(){
   });
  }catch(e){return []}
 }
-async function importAppDataStore(items){
- if(!HAS_INDEXED_DB||!Array.isArray(items))return 0;
- const db=await openIDB();
- return await new Promise((res,rej)=>{let n=0;const tx=db.transaction(IDB_META_STORE,'readwrite'),store=tx.objectStore(IDB_META_STORE);for(const item of items){if(item&&typeof item.key==='string'){store.put({value:item.value,ts:item.ts||Date.now()},item.key);n++}}tx.oncomplete=()=>res(n);tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error||new Error('IDB appdata import avbrutt'))})
-}
-
-
-
 /* ───────────────────── v2.0.46: AUTO-BACKUP TIL FILER ───────────────────── */
 const AUTO_BACKUP_DIR='Kjorelogg/auto';
 const AUTO_BACKUP_KEEP=48;
@@ -2186,7 +2305,8 @@ function getBackupAppDataItems(items){
  return (items||[]).filter(x=>x&&isProgressBackupExtraKey(x.key));
 }
 async function exportAppData(){
- const appdata=getBackupAppDataItems(await exportAppDataStore());
+ const items=getBackupAppDataItems(await exportAppDataStore());
+ const appdata=[...new Map([...items,...(_importRecovery?.extras||[])].map(item=>[item.key,item])).values()];
  const compactRouteLog=compactRouteLogForExport(routeLog);
  const compactGeomCache=compactGeomCacheForExport(geomCache);
  const payload={
@@ -2356,36 +2476,143 @@ function importProgressFeatureCollection(data){
  saveGeomCache();saveDirectionState();rebuildStatusSetsFromDirections();saveState();
  return count;
 }
-async function importAppDataFromFile(file){
- if(gps.watching)await stopGPS();
- await flushPendingIdbWrites();
- const text=await file.text();let data;try{data=JSON.parse(text)}catch(e){throw new Error('Ugyldig JSON/GeoJSON-fil')}
- if(data?.type==='FeatureCollection'&&data.app!=='mr-veg-gps'&&data.properties?.app!=='mr-veg-gps'){
+function installImportedProgress(snap){
+ applyStatusStateObject(snap.state);
+ directionState=snap.directionState;routeLog=snap.routeLog;geomCache=snap.geomCache;
+ roadComments=snap.roadComments;asphaltPlan=snap.asphaltPlan;
+}
+function importedStoreEntries(snap){
+ return [[STORE,snap.state],[DIR_STORE,snap.directionState],[ROUTE_STORE,snap.routeLog],
+  [GEOM_STORE,snap.geomCache],[COMMENT_STORE,snap.roadComments],[ASPHALT_PLAN_STORE,snap.asphaltPlan]];
+}
+async function writeImportedProgressToIDB(snap,extras,previousGeneration){
+ const db=await openIDB();
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction(IDB_META_STORE,'readwrite'),store=tx.objectStore(IDB_META_STORE);
+  let failure=null;
+  tx.oncomplete=resolve;
+  tx.onerror=e=>{failure=failure||e.target.error};
+  tx.onabort=()=>reject(failure||tx.error||new Error('Databasetransaksjonen ble avbrutt'));
+  try{
+   // All primary stores and the superseded duplicate change in the same transaction.
+   store.delete(PROGRESS_IDB_KEY);
+   if(previousGeneration)store.put({value:previousGeneration,ts:snap.ts},IMPORT_RECEIPT_KEY);
+   for(const [key,value] of importedStoreEntries(snap))store.put({value,ts:snap.ts},key);
+   for(const item of extras)store.put({value:item.value,ts:item.ts||snap.ts},item.key);
+  }catch(e){failure=e;tx.abort()}
+ });
+}
+function newImportGeneration(){
+ return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+}
+function withImportLock(action){
+ return navigator.locks?.request?navigator.locks.request(IMPORT_RECOVERY_KEY,action):action();
+}
+function readImportManifest(){
+ let raw=null;
+ try{raw=localStorage.getItem(IMPORT_RECOVERY_KEY)}catch(e){if(_importRecovery)throw e}
+ if(raw===null)return null;
+ const record=JSON.parse(raw);
+ if(!record?.generation)throw new Error('Den lokale importkopien kunne ikke leses');
+ return record;
+}
+async function consumedImport(generation){
+ if(!HAS_INDEXED_DB||!generation)return false;
+ return await idbGetAppData(IMPORT_RECEIPT_KEY)===generation;
+}
+async function pruneImportFile(pointer){
+ if(pointer)try{await pruneLargeProgressCopy(pointer)}catch(e){console.warn('Kunne ikke rydde gammel importkopi',e)}
+}
+async function clearImportManifest(manifest){
+ if(!manifest)return;
+ if(readImportManifest()?.generation!==manifest.generation)return;
+ localStorage.removeItem(IMPORT_RECOVERY_KEY);
+ if(!readImportManifest())await pruneImportFile(manifest.pointer);
+}
+async function restoreImportRecovery(){
+ const manifest=readImportManifest();
+ if(!manifest)return false;
+ let consumed;
+ try{consumed=await consumedImport(manifest.generation)}
+ catch(e){throw new Error('En lokal importkopi finnes. Nettleseren kunne ikke kontrollere hvilken logg som er nyest. '+storageErrorText(e))}
+ if(consumed){
+  try{await clearImportManifest(manifest)}catch(e){console.warn('Kunne ikke rydde brukt importkopi',e)}
+  return false;
+ }
+ const recovery=manifest.pointer?await readLargeProgressCopy(manifest.pointer):manifest;
+ if(!recovery?.snap?.state||!Array.isArray(recovery.extras))throw new Error('Den lokale importkopien kunne ikke leses');
+ installImportedProgress(recovery.snap);
+ _importRecovery={generation:manifest.generation,extras:recovery.extras};
+ if(HAS_INDEXED_DB){
+  try{
+   await writeImportedProgressToIDB(recovery.snap,recovery.extras,manifest.generation);
+   _importRecovery=null;
+   clearLocalProgressMirrors(recovery.snap);
+   await clearImportManifest(manifest);
+  }catch(e){console.warn('Importkopien ble ikke ferdig overført til databasen',e)}
+ }
+ return true;
+}
+async function writeImportRecovery(snap,extras,generation,preferFile,previous){
+ let failure=null;
+ for(const file of preferFile?[true,false]:[false,true]){
+  let pointer=null;
+  try{
+   const payload={snap,extras};
+   if(file)pointer=await writeLargeProgressCopy(payload);
+   const json=JSON.stringify(file?{generation,pointer}:{generation,...payload});
+   localStorage.setItem(IMPORT_RECOVERY_KEY,json);
+   if(localStorage.getItem(IMPORT_RECOVERY_KEY)!==json)throw new Error('Den lokale importkopien kunne ikke leses tilbake');
+   _importRecovery={generation,extras};
+   await pruneImportFile(previous?.pointer);
+   return true;
+  }catch(e){
+   // A verified file may already be referenced if the final local read was blocked.
+   if(pointer){try{if(readImportManifest()?.pointer?.id!==pointer.id)await pruneImportFile(pointer)}catch(readError){}}
+   failure=failure?new Error(storageErrorText(failure)+'. '+storageErrorText(e)):e;
+  }
+ }
+ throw failure;
+}
+function storageErrorText(e){
+ if(isQuotaError(e))return 'for lite ledig lagringsplass';
+ if(e?.name==='SecurityError'||e?.name==='NotAllowedError')return 'nettleseren blokkerte lagring';
+ return [e?.name!=='Error'&&e?.name,e?.message].filter(Boolean).join(' – ')||'ukjent lagringsfeil';
+}
+function clearLocalProgressMirrors(snap){
+ for(const [key] of importedStoreEntries(snap)){safeLocalRemove(key);safeLocalRemove(key+'__recovery')}
+ safeLocalRemove(LEGACY_GEOM);
+}
+async function commitImportedProgress(snap,extras,fileSize){
+ const previous=readImportManifest();
+ if(_importRecovery&&previous?.generation!==_importRecovery.generation)throw new Error('Loggen er endret i en annen fane. Eksporter egne endringer og åpne loggen på nytt.');
+ let failure='IndexedDB er utilgjengelig';
+ if(HAS_INDEXED_DB){
+  try{
+   await writeImportedProgressToIDB(snap,extras,previous?.generation);
+   _importRecovery=null;
+   try{await clearImportManifest(previous)}catch(e){console.warn('Kunne ikke rydde brukt importkopi',e)}
+   clearLocalProgressMirrors(snap);
+   return 'lagret i IndexedDB';
+  }catch(e){failure=storageErrorText(e)}
+ }
+ try{await writeImportRecovery(snap,extras,newImportGeneration(),fileSize>1000000||!!previous?.pointer,previous);return 'lagret i nettleserens lokale reserve'}
+ catch(e){throw new Error(`Fremdriften kunne ikke lagres. IndexedDB: ${failure}. Lokal reserve: ${storageErrorText(e)}. Behold importfilen og prøv igjen.`)}
+}
+function prepareImportedProgress(data,isAppExport){
+ if(!isAppExport){
   const n=importProgressFeatureCollection(data);
   if(!n)throw new Error('GeoJSON-filen mangler fremdriftsdata som appen kan tolke');
-  await flushProgressPersistence();
-  (typeof showAllImportedProgress==='function'?showAllImportedProgress:setProgressFilterAll)();rebuildMapIfNeeded();renderAllViews();await updateOfflineCacheInfo();
-  setMessage(`Import fullført: ${n} GeoJSON-objekter importert til Fremdrift. Periodefilter er satt til Alt og Alle fylker, slik at importen vises med en gang.`,'success');
-  return;
+  return `${n} GeoJSON-objekter`;
  }
- const isAppExport=!!data&&(data.app==='mr-veg-gps'||data.properties?.app==='mr-veg-gps');
- if(!isAppExport)throw new Error('Filen ser ikke ut til å være eksport fra denne appen')
- ++_dataGeneration;_pendingNvdbRefresh=null;
- const ls=data.localStorage||{},tiles=data.indexedDB?.items||[],stateObj=data.state||getImportedAppDataValue(data,STORE)||parseJsonMaybe(ls[STORE],null),geomObj=data.geomCache||getImportedAppDataValue(data,GEOM_STORE)||parseJsonMaybe(ls[GEOM_STORE],null)||parseJsonMaybe(ls[LEGACY_GEOM],null),dirObj=data.directionState||getImportedAppDataValue(data,DIR_STORE),routeObj=data.routeLog||getImportedAppDataValue(data,ROUTE_STORE),commentObj=data.roadComments||getImportedAppDataValue(data,COMMENT_STORE)||parseJsonMaybe(ls[COMMENT_STORE],null),importDeletedGeomKeys=getImportedDeletedGeomKeys(data,stateObj);
- if(data.settings){
-  if(typeof data.settings.dataSaver==='boolean')settings.dataSaver=data.settings.dataSaver;
-  if(data.settings.categoryFilter)settings.categoryFilter={...DEFAULT_CATEGORY_FILTER,...data.settings.categoryFilter};
-  if(typeof data.settings.progressRange==='string')settings.progressRange=data.settings.progressRange;
-  if(typeof data.settings.progressFylke==='string')settings.progressFylke=data.settings.progressFylke;
-  saveSettings();
- }
- skipKeys.clear();deletedGeomKeys.clear();visitLog={};selectedTableKeys.clear();lastCenter=null;lastCenterRadius=null;lastCenterFylke=null;
+ const ls=data.localStorage||{},tiles=data.indexedDB?.items||[],stateObj=data.state||getImportedAppDataValue(data,STORE)||parseJsonMaybe(ls[STORE],null),geomObj=data.geomCache||getImportedAppDataValue(data,GEOM_STORE)||parseJsonMaybe(ls[GEOM_STORE],null)||parseJsonMaybe(ls[LEGACY_GEOM],null),dirObj=data.directionState||getImportedAppDataValue(data,DIR_STORE)||parseJsonMaybe(ls[DIR_STORE]),routeObj=data.routeLog||getImportedAppDataValue(data,ROUTE_STORE)||parseJsonMaybe(ls[ROUTE_STORE]),commentObj=data.roadComments||getImportedAppDataValue(data,COMMENT_STORE)||parseJsonMaybe(ls[COMMENT_STORE],null),importDeletedGeomKeys=getImportedDeletedGeomKeys(data,stateObj);
+ skipKeys.clear();deletedGeomKeys.clear();
  if(stateObj&&typeof stateObj==='object')applyStatusStateObject(stateObj);
  for(const key of importDeletedGeomKeys)deletedGeomKeys.add(key);
  directionState=(dirObj&&typeof dirObj==='object')?dirObj:{};
  routeLog=normalizeRouteLog((routeObj&&typeof routeObj==='object')?routeObj:{});
  roadComments=normalizeRoadComments((commentObj&&typeof commentObj==='object')?commentObj:{});
- const asphaltObj=data.asphaltPlan??getImportedAppDataValue(data,ASPHALT_PLAN_STORE);
+ const asphaltObj=data.asphaltPlan??getImportedAppDataValue(data,ASPHALT_PLAN_STORE)??parseJsonMaybe(ls[ASPHALT_PLAN_STORE]);
  if(Array.isArray(asphaltObj))asphaltPlan=normalizeAsphaltPlan(asphaltObj);
  applyProgressTombstones();
  enforceSkipWins();
@@ -2393,24 +2620,56 @@ async function importAppDataFromFile(file){
  applyProgressTombstones();
  rebuildStatusSetsFromDirections();
  enforceSkipWins();
- saveState();saveDirectionState();saveRouteLog();saveGeomCache();saveRoadComments();
- saveAsphaltPlan();
- let imported=0,skipped=false,appdataImported=0,tileGeomChanged=0;
- if(HAS_INDEXED_DB){
-  // Ikke importer STORE/DIR/ROUTE/GEOM rått etterpå; da kan eldre appdata i backupen overskrive
-  // den normaliserte tilstanden vi nettopp har lastet inn i minnet og IndexedDB.
-  try{appdataImported=await importAppDataStore(getImportedExtraAppDataItems(data))}catch(e){}
-  if(Array.isArray(tiles)&&tiles.length){try{imported=await importAllTiles(tiles);tileGeomChanged=cacheGeomFromImportedTiles(tiles)}catch(e){skipped=true}}
- }else skipped=Array.isArray(tiles)&&tiles.length>0;
+ const tileGeomChanged=cacheGeomFromImportedTiles(tiles);
  syncAsphaltPlanToProgressCache();
- await flushProgressPersistence();
- if(HAS_INDEXED_DB)safeLocalRemove(LEGACY_GEOM);
- (typeof showAllImportedProgress==='function'?showAllImportedProgress:setProgressFilterAll)();rebuildMapIfNeeded();renderAllViews();await updateOfflineCacheInfo();
- const storageTxt=HAS_INDEXED_DB?'store fremdriftsdata lagret i IndexedDB':'IndexedDB mangler - store data kan ikke lagres robust i denne nettleseren';
- const filterTxt='Periodefilter er satt til Alt og Alle fylker, og ikke-kjørt vises med røde linjer.';
- const preserveTxt=geomImportStats.preserved?` ${geomImportStats.preserved} eksisterende vegnett-objekter ble beholdt for ikke-kjørt-visning.`:'';
- const tileTxt=tileGeomChanged?` ${tileGeomChanged} vegnett-objekter hentet fra importert offline-cache.`:'';
- setMessage(skipped?`Import fullført. Offline-cache ble hoppet over. ${storageTxt}. ${filterTxt}${preserveTxt}${tileTxt}`:`Import fullført: ${progressImportSummary()} og ${imported} offline-element. ${storageTxt}. ${filterTxt}${preserveTxt}${tileTxt}`,'success')
+ const preserved=geomImportStats.preserved?` ${geomImportStats.preserved} eksisterende vegnett-objekter beholdt.`:'';
+ const cached=tileGeomChanged?` ${tileGeomChanged} vegnett-objekter hentet fra filen.`:'';
+ return progressImportSummary()+'.'+preserved+cached;
+}
+async function importAppDataFromFile(file){
+ if(!_appReady)throw new Error('Vent til den eksisterende loggen er lest inn');
+ if(_importBusy)throw new Error('En annen import pågår');
+ _importBusy=true;
+ try{
+  let data;
+  try{data=JSON.parse(await file.text())}catch(e){throw new Error('Kunne ikke lese JSON/GeoJSON-filen')}
+  const isAppExport=data?.app==='mr-veg-gps'||data?.properties?.app==='mr-veg-gps';
+  if(!isAppExport&&data?.type!=='FeatureCollection')throw new Error('Filen ser ikke ut til å være eksport fra denne appen');
+  if(gps.watching)await stopGPS();
+  ++_dataGeneration;_pendingNvdbRefresh=null;
+  flushRouteWritesNow();cancelProgressSnapshotTimer();cancelSafetyBackups();
+  if(_flushAllPromise)await _flushAllPromise;
+  await flushPendingIdbWrites();
+  // Normalise into fresh dictionaries. Road geometries can share immutable coordinate arrays.
+  const before=progressSnapshot();
+  directionState={...directionState};geomCache={...geomCache};routeLog={...routeLog};roadComments={...roadComments};
+  let imported,summary;
+  _preparingImport=true;
+  try{summary=prepareImportedProgress(data,isAppExport);imported=progressSnapshot()}
+  finally{_preparingImport=false;installImportedProgress(before)}
+  const extras=[...new Map([...(_importRecovery?.extras||[]),...getImportedExtraAppDataItems(data)].map(item=>[item.key,item])).values()];
+  const storage=await withImportLock(()=>commitImportedProgress(imported,extras,file.size));
+  installImportedProgress(imported);
+  for(const [key] of importedStoreEntries(imported))_storageFailures.delete(key);
+  _storageFailures.delete(PROGRESS_IDB_KEY);_storageFailures.delete(IMPORT_RECOVERY_KEY);
+  if(isAppExport){visitLog={};selectedTableKeys.clear();lastCenter=null;lastCenterRadius=null;lastCenterFylke=null}
+  if(data.settings){
+   if(typeof data.settings.dataSaver==='boolean')settings.dataSaver=data.settings.dataSaver;
+   if(data.settings.categoryFilter)settings.categoryFilter={...DEFAULT_CATEGORY_FILTER,...data.settings.categoryFilter};
+   if(typeof data.settings.progressRange==='string')settings.progressRange=data.settings.progressRange;
+   if(typeof data.settings.progressFylke==='string')settings.progressFylke=data.settings.progressFylke;
+   saveSettings();
+  }
+  let offline='';
+  const tiles=data.indexedDB?.items;
+  if(Array.isArray(tiles)&&tiles.length){
+   try{const n=await importAllTiles(tiles);offline=` ${n} offline-elementer importert.`}
+   catch(e){offline=' Offline-cache kunne ikke importeres.'}
+  }
+  try{showAllImportedProgress();rebuildMapIfNeeded();renderAllViews();await updateOfflineCacheInfo()}
+  catch(e){console.warn('Oppdatering av visningen etter import feilet',e);offline+=' Åpne Fremdrift for å se loggen.'}
+  setMessage(`Fremdrift importert og ${storage}. ${summary}${offline}`,'success');
+ }finally{_importBusy=false}
 }
 
 /* ───────────────────── GEOMETRI ───────────────────── */
@@ -3845,7 +4104,7 @@ function getNsmFreshness(data,now=Date.now()){
 }
 function nsmWithTimeout(promise,ms,onTimeout){
  let timer;
- const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(new Error('Tidsavbrudd ved lesing av NSM-data'));if(onTimeout)onTimeout()},ms)});
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Object.assign(new Error('Tidsavbrudd ved lesing av NSM-data'),{name:'TimeoutError'}));if(onTimeout)onTimeout()},ms)});
  return Promise.race([promise,timeout]).finally(()=>clearTimeout(timer));
 }
 function fetchNsmZones(){
@@ -3870,30 +4129,58 @@ function nsmCachedRecord(record){
 }
 // Reservelageret inneholder bare den offentlige sonefilen og åpnes ved behov.
 const NSM_BROWSER_CACHE='kjorelogg-nsm-v1',NSM_BROWSER_FILE='./nsm-zones.geojson';
-async function readNsmBrowserCopy(){
+function nsmStorageFailure(error){
+ const reasons={ReferenceError:'ikke tilgjengelig',InvalidStateError:'utilgjengelig i denne økten',QuotaExceededError:'for lite lagringsplass',SecurityError:'tilgang sperret',NotAllowedError:'tilgang avslått',VersionError:'databasen har en annen versjon',TimeoutError:'tidsavbrudd',AbortError:'avbrutt',DataCloneError:'kunne ikke lagre dataformatet',SyntaxError:'ugyldig reservekopi'};
+ return reasons[error?.name]||'kunne ikke bekrefte kopien';
+}
+async function readNsmBrowserCopy(issues){
  try{
   return await nsmWithTimeout((async()=>{
    const response=await caches.match(NSM_BROWSER_FILE,{cacheName:NSM_BROWSER_CACHE});
    return response?nsmCachedRecord(await response.json()):null;
   })(),NSM_CACHE_TIMEOUT_MS);
- }catch{return null}
+ }catch(e){issues['Cache Storage']=nsmStorageFailure(e);return null}
 }
-async function saveNsmBrowserCopy(data,savedAt){
+async function saveNsmBrowserCopy(data,savedAt,issues){
  try{
   await nsmWithTimeout((async()=>{
    const cache=await caches.open(NSM_BROWSER_CACHE);
    const response=new Response(JSON.stringify({schema:1,data,savedAt}),{headers:{'Content-Type':'application/json'}});
    await cache.put(NSM_BROWSER_FILE,response);
   })(),NSM_CACHE_TIMEOUT_MS);
-  const copy=await readNsmBrowserCopy();
-  return !!copy&&JSON.stringify(copy.data)===JSON.stringify(data);
- }catch{return false}
+  const copy=await readNsmBrowserCopy(issues);
+  if(copy&&JSON.stringify(copy.data)===JSON.stringify(data))return true;
+  issues['Cache Storage']||='kunne ikke bekrefte kopien';
+  return false;
+ }catch(e){issues['Cache Storage']=nsmStorageFailure(e);return false}
+}
+// Én atomisk nøkkel hindrer halvskrevne kopier. 512 Ki tegn er høyst 1 MiB UTF-16.
+// Ukomprimert JSON beholder alle koordinater, egenskaper og kildedatoer.
+const NSM_LOCAL_KEY='kjorelogg.nsm.offline.v1',NSM_LOCAL_MAX_CHARS=512*1024;
+function readNsmLocalCopy(issues){
+ try{
+  const text=localStorage.getItem(NSM_LOCAL_KEY);
+  if(!text)return null;
+  if(text.length>NSM_LOCAL_MAX_CHARS)throw new Error('Overskrider størrelsesgrensen');
+  return nsmCachedRecord(JSON.parse(text));
+ }catch(e){issues['Nettleserlager']=nsmStorageFailure(e);return null}
+}
+function saveNsmLocalCopy(data,savedAt,issues){
+ try{
+  const text=JSON.stringify({schema:1,data,savedAt});
+  if(text.length>NSM_LOCAL_MAX_CHARS){issues['Nettleserlager']='kopien er for stor for reservelageret';return false}
+  localStorage.setItem(NSM_LOCAL_KEY,text);
+  if(localStorage.getItem(NSM_LOCAL_KEY)===text)return true;
+  issues['Nettleserlager']='kunne ikke bekrefte kopien';
+ }catch(e){issues['Nettleserlager']=nsmStorageFailure(e)}
+ return false;
 }
 function loadNsmZones({force=false}={}){
  if(nsmZonesRequest)return nsmZonesRequest;
  const offline=offlineMode||navigator.onLine===false;
  if(!force&&!offline&&nsmZonesMemory?.origin==='file'&&!nsmZonesMemory.warning&&Date.now()>=nsmZonesMemory.loadedAt&&Date.now()-nsmZonesMemory.loadedAt<NSM_MEMORY_TTL_MS)return Promise.resolve({...nsmZonesMemory,origin:'memory'});
  const request=(async()=>{
+  const issues=HAS_INDEXED_DB?{}:{IndexedDB:'ikke tilgjengelig'};
   let storageWarning=!HAS_INDEXED_DB,cacheReadFailed=false;
   const readCache=async()=>{
    if(!HAS_INDEXED_DB)return null;
@@ -3902,16 +4189,17 @@ function loadNsmZones({force=false}={}){
     const cached=await nsmWithTimeout(Promise.resolve().then(()=>idbGetAppData(NSM_CACHE_KEY)),NSM_CACHE_TIMEOUT_MS);
     readComplete=true;
     return nsmCachedRecord(cached);
-   }catch(error){storageWarning=true;cacheReadFailed=!readComplete;return null}
+   }catch(error){issues.IndexedDB=nsmStorageFailure(error);storageWarning=true;cacheReadFailed=!readComplete;return null}
   };
   // IDB kan være blokkert. Nettforespørselen må ikke vente på at IDB åpner.
   const fileRequest=offline?null:fetchNsmZones();
   // En tidligere reservekopi kan være nyere enn både IndexedDB og en mellomlagret nettfil.
   const [cached,browserCopy,fileOutcome]=await Promise.all([
-   readCache(),readNsmBrowserCopy(),
+   readCache(),readNsmBrowserCopy(issues),
    fileRequest?fileRequest.then(data=>({data}),error=>({error})):null
   ]);
-  const candidates=[cached,browserCopy,nsmZonesMemory&&{...nsmZonesMemory,origin:'memory'}].filter(Boolean).sort((a,b)=>compareNsmData(b.data,a.data));
+  const localCopy=readNsmLocalCopy(issues);
+  const candidates=[cached,browserCopy,localCopy,nsmZonesMemory&&{...nsmZonesMemory,origin:'memory'}].filter(Boolean).sort((a,b)=>compareNsmData(b.data,a.data));
   const fallback=candidates[0];
   let outcome=fileOutcome;
   // I nativeappen kan den medfølgende filen leses selv uten nett.
@@ -3925,7 +4213,7 @@ function loadNsmZones({force=false}={}){
     try{
      const saved=await nsmWithTimeout(Promise.resolve().then(()=>idbSetAppData(NSM_CACHE_KEY,{schema:1,data:outcome.data,savedAt})),NSM_CACHE_TIMEOUT_MS);
      storageWarning=!saved;
-    }catch(error){storageWarning=true}
+    }catch(error){issues.IndexedDB=nsmStorageFailure(error);storageWarning=true}
     // En sen eller feilet operasjon kan ha blitt etterfulgt av en vellykket transaksjon.
     // Opphev varselet bare når den forventede kopien faktisk kan leses tilbake.
     if(cacheReadFailed||storageWarning){
@@ -3934,15 +4222,17 @@ function loadNsmZones({force=false}={}){
     }
    }
    if(storageWarning){
-    const hasCopy=browserCopy&&JSON.stringify(browserCopy.data)===JSON.stringify(outcome.data);
-    storageWarning=!(hasCopy||await saveNsmBrowserCopy(outcome.data,savedAt));
+    issues.IndexedDB||='kunne ikke bekrefte kopien';
+    const wanted=JSON.stringify(outcome.data);
+    const hasCopy=[browserCopy,localCopy].some(copy=>copy&&JSON.stringify(copy.data)===wanted);
+    storageWarning=!(hasCopy||await saveNsmBrowserCopy(outcome.data,savedAt,issues)||saveNsmLocalCopy(outcome.data,savedAt,issues));
    }
    result={data:outcome.data,origin:'file',savedAt,warning:offline?'offline':null};
   }else if(fallback){
-   if(fallback===browserCopy)storageWarning=false;
+   storageWarning=fallback.origin==='memory';
    result={...fallback,warning:offline?'offline':outcome?.error?'load-failed':'older-file'};
   }else throw outcome?.error||new Error('Ingen gyldige NSM-sonedata er tilgjengelige');
-  result={...result,storageWarning,loadedAt:Date.now()};
+  result={...result,storageWarning,storageIssues:storageWarning?issues:null,loadedAt:Date.now()};
   nsmZonesMemory=result;
   return result;
  })();
@@ -3978,6 +4268,7 @@ function getNsmStatus(result,{loading=false,error=null}={},now=Date.now()){
   'Siste dataendring: '+nsmDisplayDate(f.sourceEditedAt)+'.',
   'Kilde: NSM via Luftfartstilsynet / dronesoner.no.'
  ];
+ if(result.storageWarning&&result.storageIssues)for(const [store,reason] of Object.entries(result.storageIssues))details.push(store+': '+reason+'.');
  const canRetry=!!error||result.warning==='load-failed'||!!result.storageWarning;
  return {level,label,canRetry,title,message:messages.join(' '),details:details.join(' ')};
 }
@@ -5011,6 +5302,7 @@ async function resetAll(){
   setAreaRoads([]);speedLimits=[];currentSpeedLimit=null;
   drivenKeys.clear();oneWayKeys.clear();skipKeys.clear();deletedGeomKeys.clear();selectedTableKeys.clear();
   visitLog={};geomCache={};routeLog={};roadComments={};directionState={};asphaltPlan=[];
+  await withImportLock(async()=>{await clearImportManifest(readImportManifest());if(readImportManifest())throw new Error('Kunne ikke nullstille importkopien');_importRecovery=null});
   _countyCacheMem.clear();_storageFailures.clear();invalidateKvgsvLangsCache();
   gps._lastActiveKey=null;gps._lastActiveDir=null;gps._activeKeyLeftAt=null;
   lastCenter=null;lastCenterRadius=null;lastCenterFylke=null;
@@ -6159,7 +6451,7 @@ document.getElementById('btn-clear-asphalt')?.addEventListener('click',()=>{clos
 
 // Ingen brukerendringer før lagrede data er lest ferdig.
 for(const event of ['click','change','input'])document.addEventListener(event,e=>{
- if(!_appReady){e.preventDefault();e.stopImmediatePropagation()}
+ if(!_appReady||_importBusy){e.preventDefault();e.stopImmediatePropagation()}
 },true);
 
 /* ───────────────────── START ───────────────────── */
@@ -6189,7 +6481,7 @@ async function bootApp(){
 }
 bootApp().then(()=>{_appReady=true}).catch(e=>{
  console.error('Oppstart stoppet for å beskytte lagrede data',e);
- setMessage('Kunne ikke lese lagrede data. Ingen tomme data er skrevet over dem. Lukk andre appfaner og last siden på nytt.','error');
+ setMessage('Kunne ikke lese lagrede data. '+storageErrorText(e)+'. Lukk andre appfaner og last siden på nytt.','error');
 });
 
 

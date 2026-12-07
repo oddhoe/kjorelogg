@@ -529,6 +529,51 @@ test('NSM denied secondary and primary storage keeps the warning and still draws
   assert.equal(result.storageWarning, true);
 });
 
+test('NSM saves and verifies the complete shipped file using localStorage after IDB and Cache Storage fail', async () => {
+  const store = new Map([['user-log', 'behold']]);
+  const localStorage = {getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)};
+  const denied = async () => {throw Object.assign(new Error('denied'), {name:'SecurityError'})};
+  const globals = {localStorage,caches:{match:denied,open:denied}};
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname,'../docs/nsm-zones.geojson'),'utf8'));
+  const first = app({read:denied,write:denied,globals,fetch:async()=>response(data)});
+  first.clock.time=Math.max(first.clock.time,Date.parse(data.sourceCheckedAt));
+  assert.equal((await first.load()).storageWarning,false);
+  assert.equal(store.size,2);
+  assert.equal(store.get('user-log'),'behold');
+  const next = app({noStorage:true,online:false,globals});
+  next.clock.time=first.clock.time;
+  const offline = await next.load();
+  assert.equal(offline.storageWarning,false);
+  assert.deepEqual(clone(offline.data),data);
+  assert.equal(next.calls.length,0);
+});
+
+test('NSM all stores failing reports a bounded, sanitized explanation, including a failed write readback', async () => {
+  const fail = name => async () => {throw Object.assign(new Error('sensitive failure context'),{name})};
+  const globals = {caches:{match:fail('SecurityError'),open:fail('SecurityError')},
+    localStorage:{getItem:()=>null,setItem(){}}};
+  const subject=app({read:fail('VersionError'),write:fail('VersionError'),globals});
+  const result=await subject.load(),details=subject.status(result).details;
+  assert.equal(result.storageWarning,true);
+  assert.match(details,/IndexedDB: databasen har en annen versjon/);
+  assert.match(details,/Cache Storage: tilgang sperret/);
+  assert.match(details,/Nettleserlager: kunne ikke bekrefte kopien/);
+  assert.doesNotMatch(details,/sensitive failure context/);
+});
+
+test('NSM local fallback leaves an older copy intact when a replacement would exceed the size limit', async () => {
+  const old=cacheRecord(),stored=JSON.stringify(old);
+  const fresh=zones({sourceCheckedAt:'2026-12-05T10:00:00Z'});
+  fresh.features[0].properties.navn='a'.repeat(524288);
+  let writes=0;
+  const subject=app({noStorage:true,globals:{localStorage:{getItem:()=>stored,setItem(){writes++}}},
+    fetch:async()=>response(fresh)});
+  const result=await subject.load();
+  assert.equal(writes,0);
+  assert.equal(result.storageWarning,true);
+  assert.match(subject.status(result).details,/for stor/);
+});
+
 test('NSM invalid secondary data cannot supply an offline fallback', async () => {
   const globals = {caches:{match:async () => new Response(JSON.stringify(cacheRecord(zones({features:[]}))))}};
   const subject = app({noStorage:true,online:false,globals,fetch:async () => response(null,503)});
