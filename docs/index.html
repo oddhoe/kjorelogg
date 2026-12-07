@@ -6229,16 +6229,35 @@ function surveyIntervalGaps(from,to,intervals){
  if(cursor<to)gaps.push({from:cursor,to});
  return gaps;
 }
+function validSurveyInterval(x){
+ return x&&[x.s,x.d,x.from,x.to].every(Number.isFinite)&&x.from>=0&&x.to>x.from;
+}
+function surveyRanges(r){
+ const ranges=(Array.isArray(r.matchedRanges)?r.matchedRanges:[]).filter(validSurveyInterval);
+ if(r.sourceFormat!=='NORDLAND')return ranges;
+ // The older plan parser can display a tentative D1 when an Excel S/D cell only contains a section number.
+ // Field registrations require explicit S and D at both ends and an intersecting NVDB range.
+ for(const end of ['fra','til']){
+  const ref=parseNordlandSD(r.raw?.[end+'Sd']),rawMeter=r.raw?.[end+'M'];
+  if(!ref||ref.numericCandidate||ref.s!==r[end+'S']||ref.d!==r[end+'D']||
+     !String(rawMeter??'').trim()||_asphaltNum(rawMeter)!==r[end+'M']||r[end+'M']<0)return [];
+ }
+ const {a,b}=_orderedPlanRefs(r);
+ return ranges.filter(v=>{
+  const start=_cmpSD(v.s,v.d,a.s,a.d),end=_cmpSD(v.s,v.d,b.s,b.d);
+  return Number.isInteger(v.s)&&v.s>0&&Number.isInteger(v.d)&&v.d>0&&start>=0&&end<=0&&
+   (start!==0||v.from>=a.m)&&(end!==0||v.to<=b.m);
+ });
+}
 function surveyCoverage(r){
- const valid=x=>x&&[x.s,x.d,x.from,x.to].every(Number.isFinite)&&x.from>=0&&x.to>x.from;
- const ranges=(r.matchedRanges||[]).filter(valid);
- const runs=(r.surveyRuns||[]).filter(x=>valid(x)&&x.nr===r.nr&&SURVEY_DIRECTIONS.includes(x.direction)&&
+ const ranges=surveyRanges(r);
+ const runs=(r.surveyRuns||[]).filter(x=>validSurveyInterval(x)&&x.nr===r.nr&&SURVEY_DIRECTIONS.includes(x.direction)&&
   (x.work==='Skanning og bilder'||SURVEY_WORK.includes(x.work)));
  const {a,b}=_orderedPlanRefs(r);
  const sameSection=(x,y)=>x.s===y.s&&x.d===y.d;
  const nvdbIssues=[];
  if(!ranges.length){
-  nvdbIssues.push('Ingen NVDB-intervaller er tilgjengelige. Importer planen på nytt.');
+  nvdbIssues.push(r.sourceFormat==='NORDLAND'?'Kontroller fra og til S/D og meter i planen, og importer på nytt for å finne et tilsvarende NVDB-intervall.':'Ingen NVDB-intervaller er tilgjengelige. Importer planen på nytt.');
  }else if(sameSection(a,b)&&Number.isFinite(a.m)&&b.m>a.m){
   for(const gap of surveyIntervalGaps(a.m,b.m,ranges.filter(x=>sameSection(x,a)))){
    nvdbIssues.push(`Mangler NVDB-intervall for S${a.s}D${a.d} m${gap.from}–${gap.to}.`);
@@ -6262,7 +6281,7 @@ function surveyCoverage(r){
    }
   }
  }
- return {gaps,nvdbIssues,complete:!nvdbIssues.length&&!gaps.length};
+ return {ranges,gaps,nvdbIssues,complete:!nvdbIssues.length&&!gaps.length};
 }
 function surveyScope(r){
  return JSON.stringify([r.countyId||'15',r.nr,r.vegref,r.fraS,r.fraD,r.fraM,r.tilS,r.tilD,r.tilM]);
@@ -6279,13 +6298,13 @@ function surveyState(r,coverage=surveyCoverage(r)){
 function confirmSurvey(r,reason=''){
  const coverage=surveyCoverage(r);
  reason=reason.trim();
- if(!coverage.complete&&!reason)return false;
+ if((!coverage.complete&&!reason)||(r.sourceFormat==='NORDLAND'&&!coverage.ranges.length))return false;
  r.surveyCompletion={scope:surveyScope(r),reason};
  return true;
 }
 function asphaltReady(r){
  const today=localSurveyDate();
- return !!(r.laidDate&&r.markedDate&&r.laidDate<=today&&r.markedDate<=today&&
+ return !!((r.sourceFormat!=='NORDLAND'||surveyRanges(r).length)&&r.laidDate&&r.markedDate&&r.laidDate<=today&&r.markedDate<=today&&
   !['skip','deferred'].includes(asphaltStatus(r))&&!['complete','override'].includes(surveyState(r)));
 }
 function localSurveyDate(){
@@ -6293,8 +6312,9 @@ function localSurveyDate(){
  return new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
 function surveyPanel(r){
- if(r.sourceFormat!=='MRFK')return '';
- const ranges=r.matchedRanges||[],coverage=surveyCoverage(r),state=surveyState(r,coverage);
+ if(!['MRFK','NORDLAND'].includes(r.sourceFormat))return '';
+ const coverage=surveyCoverage(r),ranges=coverage.ranges,state=surveyState(r,coverage);
+ const canConfirm=r.sourceFormat!=='NORDLAND'||ranges.length>0;
  const status={pending:'Ikke startet',partial:'Delvis gjennomført',unconfirmed:'Full dekning · venter på bekreftelse',
   complete:'Fullført',override:'Fullført med avvik'}[state];
  const missing=[...coverage.nvdbIssues,...coverage.gaps.map(gap=>
@@ -6312,7 +6332,7 @@ function surveyPanel(r){
  <label>Retning <select name="direction">${SURVEY_DIRECTIONS.map(x=>`<option>${x}</option>`).join('')}</select></label><br>
  <label>Utført <select name="work"><option>Skanning og bilder</option>${SURVEY_WORK.map(x=>`<option>${x}</option>`).join('')}</select></label><br>
  <button>Lagre kjøring</button></form>`:''}
- ${done?'':`<form id="survey-complete">${coverage.complete?'':`<label>Begrunnelse for avvik <textarea name="reason" required></textarea></label><br>`}
+ ${done||!canConfirm?'':`<form id="survey-complete">${coverage.complete?'':`<label>Begrunnelse for avvik <textarea name="reason" required></textarea></label><br>`}
  <button>${coverage.complete?'Bekreft målebiloppdrag fullført':'Avslutt målebiloppdrag med avvik'}</button></form>`}
  ${state==='override'?'<form id="survey-reopen"><button>Gjenåpne målebiloppdrag</button></form>':''}
  </details>`;
@@ -6326,7 +6346,7 @@ document.addEventListener('submit',event=>{
  const data=new FormData(form);
  let message;
  if(form.id==='survey-run'){
-  const v=r.matchedRanges[Number(data.get('range'))];
+  const v=surveyRanges(r)[Number(data.get('range'))];
   const from=Math.min(Number(data.get('from')),Number(data.get('to')));
   const to=Math.max(Number(data.get('from')),Number(data.get('to')));
   if(!v||!Number.isFinite(from)||!Number.isFinite(to)||from<v.from||to>v.to||from===to){
@@ -6420,8 +6440,9 @@ function _nordlandHeaderColumns(row){
  if(p<0||k<0||fv<0)return null;
  const fraSd=fv+1,fraM=fv+2,tilSd=fv+3,tilM=fv+4;
  if(keys[fraSd]!=='sd'||keys[fraM]!=='frameter'||keys[tilSd]!=='sd'||keys[tilM]!=='tilmeter')return null;
- const find=name=>keys.indexOf(_asphaltHeaderKey(name));
- return {punkt:p,kommune:k,nr:fv,fraSd,fraM,tilSd,tilM,lengde:find('Lengde,m'),navn:find('Sted/strekning fra-til'),oppstart:find('Oppstart'),status:find('Status'),merknad:find('Merknad'),sluttbefaring:find('Sluttbefaring'),vegmerking:find('Vegmerking'),maalebil:find('Målebil')};
+ const find=(...names)=>keys.findIndex(key=>names.some(name=>key===_asphaltHeaderKey(name)));
+ return {punkt:p,kommune:k,nr:fv,fraSd,fraM,tilSd,tilM,lengde:find('Lengde,m'),navn:find('Sted/strekning fra-til'),oppstart:find('Oppstart'),status:find('Status'),merknad:find('Merknad'),sluttbefaring:find('Sluttbefaring'),vegmerking:find('Vegmerking'),maalebil:find('Målebil'),
+  laidDate:find('Dato lagt dekke','Lagt dekke'),markedDate:find('Dato utført vegmerking','Vegmerking utført')};
 }
 function parseNordlandSD(value){
  if(value===null||value===undefined||String(value).trim()==='')return null;
@@ -6515,6 +6536,7 @@ function parseNordlandAsphaltWorkbook(sheetName,ws,rows,fileName){
   const raw={};for(const [name,idx] of Object.entries(map))if(idx>=0&&row[idx]!==null&&row[idx]!==undefined)raw[name]=row[idx];
   records.push({id:`${fileName}:${i+1}:FV${Math.trunc(nr)}:${fraSd.s}:${fraSd.d}:${fraM}:${tilSd.s}:${tilSd.d}:${tilM}`,source:fileName,row:i+1,
    sourceFormat:'NORDLAND',sourceSection,planYear:_asphaltPlanYear(fileName),countyId:'18',roadCategory:'F',sourceCompleted,
+   laidDate:asphaltWorkDate(_nordlandCell(row,map.laidDate)),markedDate:asphaltWorkDate(_nordlandCell(row,map.markedDate)),
    sourcePlanState:sourceState.state,sourceCompletedReason:sourceState.reason,sourcePlanStateReason:sourceState.reason,sourceColumnAColor:sourceState.sourceColumnAColor,
    punkt,kommune:String(kommune??''),kontrakt:null,nr:Math.trunc(nr),vegklasse:'F',navn:String(navn??''),
    fraS:fraSd.s,fraD:fraSd.d,fraM,tilS:tilSd.s,tilD:tilSd.d,tilM,excelLengde,usedLengthFallback:false,

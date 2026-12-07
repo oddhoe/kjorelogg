@@ -68,3 +68,43 @@ test('MRFK survey dates and stable ID preserve field history across file and row
   assert.equal(app.asphaltWorkDate('31.02.2026'), '');
   assert.throws(()=>app.mergeSurveyPlans([], [row,row]), /Duplikat/);
 });
+
+test('Nordland surveys use only explicit source S/D and matched NVDB metres; progress survives plan restore', () => {
+  const rows = [
+    [...nordland[0], 'Dato lagt dekke', 'Dato utført vegmerking'],
+    [...nordland[1], '02.06.2026', '2026-06-05']
+  ];
+  const app = createAppContext();
+  const ref = parse({Plan:rows}).result.records[0];
+  assert.equal(ref.countyId, '18');
+  const row = app.matchAsphaltRecordToNvdb(ref,[
+    {s:1,d:1,fra:0,til:180,parts:[[[14.4,67.28],[14.41,67.28]]]}
+  ]);
+  let [saved] = app.normalizeAsphaltPlan([row]);
+  assert.deepEqual(Array.from(app.surveyRanges(saved),v=>[v.s,v.d,v.from,v.to]),[[1,1,0,110]]);
+  assert.match(app.surveyPanel(saved), /id="survey-run"/);
+  assert.equal(app.asphaltReady(saved),true);
+  const run = {nr:17,s:1,d:1,from:0,to:110,direction:'Stigende',work:'Bilder'};
+  saved.surveyRuns.push(run);
+  assert.equal(app.confirmSurvey(saved), false);
+  assert.equal(app.surveyState(saved),'partial');
+  saved.surveyRuns.push({...run,work:'Skanning'},{...run,direction:'Synkende',work:'Skanning og bilder'});
+  assert.equal(app.confirmSurvey(saved),true);
+  [saved] = app.normalizeAsphaltPlan(JSON.parse(JSON.stringify([saved])));
+  assert.equal(app.surveyState(saved),'complete');
+  assert.equal(app.asphaltReady(saved),false);
+  for(const bad of [
+    {...saved,matchedRanges:[]},
+    {...saved,raw:{...saved.raw,fraSd:1}},
+    {...saved,raw:{...saved.raw,fraM:'   '}},
+    {...saved,matchedRanges:[{s:1,d:2,from:0,to:110}]},
+    {...saved,matchedRanges:[{s:1,d:1,from:0,to:111}]}
+  ]) {
+    const panel = app.surveyPanel(bad);
+    assert.doesNotMatch(panel,/id="survey-run"/);
+    assert.doesNotMatch(panel,/id="survey-complete"/);
+    assert.match(panel,/Registrerte kjøringer/);
+    assert.equal(app.confirmSurvey(bad,'Kontrollert'),false);
+    assert.equal(app.asphaltReady(bad),false);
+  }
+});

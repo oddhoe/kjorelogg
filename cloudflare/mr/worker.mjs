@@ -1,4 +1,5 @@
-const chunkBytes=1024*1024,maxBytes=32*chunkBytes,legacyMax=1800000;
+const chunkBytes=1024*1024,legacyMax=1800000;
+const chunkLimit=nordland=>nordland?64:32;
 const noStore={'Cache-Control':'no-store'};
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{...noStore,...headers}});
 const empty=status=>new Response(null,{status,headers:noStore});
@@ -56,20 +57,30 @@ async function getCountyLog(db,manifest,version=null){
  const upload=await db.prepare('SELECT bytes,parts FROM county_upload WHERE id=? AND published=?').bind(id,row.version).first();
  if(!upload)return empty(500);
  if(manifest)return json({id,size:upload.bytes,chunkBytes},200,{'X-Version':String(row.version)});
- // Older clients expect the original gzip response. Read only one immutable part at a time.
+ // Older clients expect one gzip stream. Group large-log reads to stay below D1's 50-query limit.
  let index=0;
  const stream=new ReadableStream({async pull(controller){
-  const data=await getPart(db,id,index++);
-  if(!data)throw Error('Mangler en del av fylkesloggen.');
-  controller.enqueue(decodePart(data));
+  if(upload.parts>32){
+   const count=Math.min(2,upload.parts-index);
+   const {results}=await db.prepare('SELECT part,data FROM county_part WHERE id=? AND part>=? ORDER BY part LIMIT ?').bind(id,index,count).all();
+   if(results.length!==count)throw Error('Mangler en del av fylkesloggen.');
+   for(const row of results){
+    if(row.part!==index++)throw Error('Feil rekkefølge på delene av fylkesloggen.');
+    controller.enqueue(decodePart(row.data));
+   }
+  }else{
+   const data=await getPart(db,id,index++);
+   if(!data)throw Error('Mangler en del av fylkesloggen.');
+   controller.enqueue(decodePart(data));
+  }
   if(index===upload.parts)controller.close();
  }});
  return new Response(stream,{headers});
 }
-async function beginUpload(req,db){
+async function beginUpload(req,db,sharedDrivers){
  const size=integerHeader(req,'X-Compressed-Bytes'),base=integerHeader(req,'X-Base-Version');
  if(base===null||size===null||size<18)return empty(400);
- if(size>maxBytes)return empty(413);
+ if(size>chunkLimit(sharedDrivers)*chunkBytes)return empty(413);
  // Disconnected clients can leave staged parts. Only expired, unpublished uploads are removed.
  await db.prepare('DELETE FROM county_upload WHERE id IN (SELECT id FROM county_upload WHERE published IS NULL AND created < unixepoch()-86400 LIMIT 4)').run();
  const id=crypto.randomUUID();
@@ -137,7 +148,7 @@ async function countyApi(req,db,url,role='driver',sharedDrivers=false){
    .bind(base+1,raw.slice().buffer,base).run();
   return result.meta.changes?json({version:base+1}):empty(409);
  }
- if(url.pathname==='/api/logg/upload')return req.method==='POST'?beginUpload(req,db):empty(405);
+ if(url.pathname==='/api/logg/upload')return req.method==='POST'?beginUpload(req,db,sharedDrivers):empty(405);
  if(!match)return empty(404);
  const [,id,part]=match;
  const upload=await db.prepare('SELECT id,base,bytes,parts,published FROM county_upload WHERE id=?').bind(id).first();
@@ -187,10 +198,11 @@ function applyPilotProfile(html,pilot){
 }
 function countyClientScript(pilot){
  const county=pilot?.name||'MR';
+ const limitMiB=chunkLimit(pilot?.id==='18');
  const versionKey=pilot?'kjorelogg_'+pilot.id+'_base_version':'kjorelogg_mr_base_version';
  return String.raw`(function client(){
  const exportButton=document.getElementById('btn-export');
- const versionKey='${versionKey}',maxBytes=32*1024*1024;
+ const versionKey='${versionKey}',maxBytes=${limitMiB}*1024*1024;
  let busy=false,baseVersion='0';
  try{baseVersion=localStorage.getItem(versionKey)||'0'}catch(e){}
  function remember(version){
@@ -212,7 +224,8 @@ function countyClientScript(pilot){
    const error=Error('Nyere fylkeslogg finnes. Eksporter lokale endringer før du henter fylkesloggen.');
    error.status=409;throw error;
   }
-  if(res.status===413)throw Error('Loggen overskrider pilotens grense på 32 MiB komprimert. Eksporter GeoJSON lokalt.');
+  if(res.status===413)throw Error('Loggen overskrider pilotens grense på ${limitMiB} MiB komprimert. Eksporter GeoJSON lokalt.');
+  if(res.status===507)throw Error('Fylkesdatabasen har ikke plass til lagringen. Eksporter lokale endringer før du henter fylkesloggen.');
   if(!res.ok)throw Error('Cloudflare svarte '+res.status+'. Lokale registreringer er beholdt.');
   return res;
  }
@@ -224,9 +237,10 @@ function countyClientScript(pilot){
    reader.readAsDataURL(blob);
   });
  }
- function decode(text){
-  if('fromBase64' in Uint8Array&&typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(text);
-  return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+ async function compressedStream(res,progress){
+  if(!res.headers.get('Content-Type')?.startsWith('application/json'))return res.body;
+  const {countyPartStream}=await import('./mr-county-view.js');
+  return countyPartStream(await res.json(),maxBytes,(id,i)=>request('/upload/'+id+'/'+i),progress);
  }
  function compressLog(data){
   return new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
@@ -235,7 +249,7 @@ function countyClientScript(pilot){
   return new Response(stream.pipeThrough(new DecompressionStream('gzip'))).json();
  }
  async function publish(body,expectedVersion,progress){
-  if(body.size>maxBytes)throw Error('Fylkesloggen er større enn 32 MiB komprimert. Eksporter GeoJSON lokalt.');
+  if(body.size>maxBytes)throw Error('Fylkesloggen er større enn ${limitMiB} MiB komprimert. Eksporter GeoJSON lokalt.');
   const start=await request('/upload',{method:'POST',headers:{'X-Base-Version':expectedVersion,'X-Compressed-Bytes':String(body.size)}});
   const {id,chunkBytes}=await start.json(),path='/upload/'+id;
   const parts=Math.ceil(body.size/chunkBytes);
@@ -248,11 +262,11 @@ function countyClientScript(pilot){
   return (await result.json()).version;
  }
  async function savedSnapshot(version){
-  const res=await request(version?'?version='+encodeURIComponent(version):'');
+  const res=await request('?parts=1'+(version?'&version='+encodeURIComponent(version):''));
   const found=res.headers.get('X-Version');
   if(!found||!res.body||!/^\d+$/.test(found)||(version&&found!==version))
    throw Error('Finner ikke riktig grunnversjon for sammenslåing. Eksporter den lokale loggen før du henter fylkesloggen.');
-  return {version:found,data:await parseLog(res.body)};
+  return {version:found,data:await parseLog(await compressedStream(res))};
  }
  action('Lagre fylkeslogg i ${county}',async progress=>{
   if(gps.watching)throw Error('Stopp GPS før du lagrer fylkesloggen.');
@@ -287,19 +301,7 @@ function countyClientScript(pilot){
   const res=await request('?parts=1');
   if(res.status===204){alert('Det er ennå ingen lagret fylkeslogg i ${county}.');return}
   if(!readOnly&&!confirm('Hente lagret fylkeslogg til denne enheten? Eksporter først lokale kjøringer du vil beholde.'))return;
-  let compressed=res.body;
-  if(res.headers.get('Content-Type')?.startsWith('application/json')){
-   const {id,size,chunkBytes}=await res.json(),parts=[];
-   if(!Number.isSafeInteger(size)||size<18||size>maxBytes||chunkBytes!==1048576)throw Error('Ugyldig størrelse på fylkesloggen.');
-   const count=Math.ceil(size/chunkBytes);
-   for(let i=0;i<count;i++){
-    progress('Henter del '+(i+1)+' av '+count+' …');
-    const part=decode(await (await request('/upload/'+id+'/'+i)).text());
-    if(part.length!==Math.min(chunkBytes,size-i*chunkBytes))throw Error('Nedlastingen av fylkesloggen er ufullstendig.');
-    parts.push(part);
-   }
-   compressed=new Blob(parts).stream();
-  }
+  const compressed=await compressedStream(res,progress);
   const blob=await new Response(compressed.pipeThrough(new DecompressionStream('gzip'))).blob();
   const version=res.headers.get('X-Version');
   if(!readOnly){
@@ -326,7 +328,11 @@ export default {async fetch(req,env){
  if(role==='reader'&&req.method!=='GET')return empty(403);
  const headers={'Cache-Control':'no-store'};
  if(url.pathname==='/api/logg'||url.pathname.startsWith('/api/logg/')){
-  try{return await countyApi(req,env.DB,url,role,env.COUNTY_ID==='18')}catch(error){console.error('D1 request failed',error.name);return empty(503)}
+  try{return await countyApi(req,env.DB,url,role,env.COUNTY_ID==='18')}catch(error){
+   console.error('D1 request failed',error.name);
+   if(env.COUNTY_ID==='18'&&/SQLITE_FULL|database or disk is full/i.test([error.message,error.cause?.message].join(' ')))return empty(507);
+   return empty(503);
+  }
  }
  if(req.method!=='GET')return new Response(null,{status:405});
  let path=url.pathname==='/'?'index.html':url.pathname.slice(1);

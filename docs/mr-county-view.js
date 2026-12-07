@@ -1,4 +1,28 @@
 // Saved MR snapshots can be inspected without installing them into the local driving log.
+// Each published part has its own GET. Browser backpressure keeps compressed data bounded.
+export function countyPartStream(manifest, maxBytes, readPart, progress = () => {}) {
+  const {id, size, chunkBytes} = manifest;
+  if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) ||
+      !Number.isSafeInteger(size) || size < 18 || size > maxBytes || chunkBytes !== 1048576) {
+    throw Error('Ugyldig innholdsoversikt for fylkesloggen.');
+  }
+  const count = Math.ceil(size / chunkBytes);
+  let index = 0;
+  return new ReadableStream({async pull(controller) {
+    progress('Henter del ' + (index + 1) + ' av ' + count + ' …');
+    const response = await readPart(id, index);
+    if (!response.ok) throw Error('Kunne ikke hente en del av fylkesloggen (HTTP ' + response.status + ').');
+    const expected = Math.min(chunkBytes, size - index * chunkBytes);
+    const encoded = await response.text();
+    if (encoded.length !== 4 * Math.ceil(expected / 3)) throw Error('Nedlastingen av fylkesloggen er ufullstendig.');
+    const bytes = typeof Uint8Array.fromBase64 === 'function'
+      ? Uint8Array.fromBase64(encoded) : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    if (bytes.length !== expected) throw Error('Nedlastingen av fylkesloggen er ufullstendig.');
+    controller.enqueue(bytes);
+    if (++index === count) controller.close();
+  }}, {highWaterMark:0});
+}
+
 export function countyViewRows(data) {
   if (data?.app !== 'mr-veg-gps' && data?.properties?.app !== 'mr-veg-gps') {
     throw new Error('Fylkesloggen har et ukjent format.');

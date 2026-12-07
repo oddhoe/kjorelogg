@@ -19,6 +19,7 @@ function sqliteBinding() {
     return {
       bind(...values) { return statement(query, values.map(v => v instanceof ArrayBuffer ? new Uint8Array(v) : v)); },
       first(column) { const row = stmt.get(...args); return column ? row?.[column] ?? null : row ?? null; },
+      all() { return {results:stmt.all(...args)}; },
       run() { return {meta: {changes: stmt.run(...args).changes}}; }
     };
   }
@@ -34,12 +35,12 @@ function sqliteBinding() {
     }
   }};
 }
-function app() {
+function app(nordland = false) {
   const db = sqliteBinding();
   async function req(suffix, method = 'GET', headers = {}, body) {
     const url = new URL('/api/logg' + suffix, origin);
     const request = new Request(url, {method, headers: {Origin: origin, ...headers}, body});
-    return (await api)(request, db, url);
+    return (await api)(request, db, url, 'driver', nordland);
   }
   async function start(base, length) {
     const res = await req('/upload','POST',{'X-Base-Version':String(base),'X-Compressed-Bytes':String(length)});
@@ -291,4 +292,52 @@ test('two Nordland drivers save the same versioned county log while the MR pilot
   assert.equal((await request(readOnlyFirst,first,'GET','?version=1')).status,403);
   assert.equal((await request(readOnlyFirst,first,'POST','',{'X-Base-Version':'2'},mrRecord)).status,403);
   assert.deepEqual(await read(readOnlyFirst,first),{version:'2',body:'Nordland updated from shared version 1'});
+  nord.DB.sql.exec("CREATE TRIGGER at_capacity BEFORE INSERT ON county_log BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END");
+  t.mock.method(console,'error',()=>{});
+  assert.equal((await request(nord,first,'POST','',{'X-Base-Version':'2'},mrRecord)).status,507);
+  assert.deepEqual(await read(nord,second),{version:'2',body:'Nordland updated from shared version 1'});
+});
+
+test('Nordland accepts 64 MiB, serves immutable parts and streams old-format downloads below the free D1 query limit', async () => {
+  const {countyPartStream} = await import('../docs/mr-county-view.js');
+  const {db,req,start,part,finish} = app(true), total = 64*MiB;
+  assert.equal((await req('/upload','POST',{'X-Base-Version':'0','X-Compressed-Bytes':String(total+1)})).status,413);
+  const {id} = await start(0,total);
+  // Independently valid concatenated gzip members keep the fixture bounded to one MiB at a time.
+  const input = Buffer.alloc(MiB,65), overhead = gzipSync(input,{level:0}).length - MiB;
+  const chunk = gzipSync(input.subarray(overhead),{level:0});
+  assert.equal(chunk.length,MiB);
+  const expected = crypto.createHash('sha256');
+  for (let i=0;i<64;i++) {
+    assert.equal((await part(id,i,chunk)).status,204);
+    expected.update(chunk);
+  }
+  assert.deepEqual(await (await finish(id)).json(),{version:1});
+  const hash = expected.digest('hex');
+  async function digest(stream) {
+    const result = crypto.createHash('sha256');
+    for await (const bytes of stream) result.update(bytes);
+    return result.digest('hex');
+  }
+
+  const manifest = await (await req('?version=1&parts=1')).json();
+  assert.deepEqual(manifest,{id,size:total,chunkBytes:MiB});
+  let browserRequests = 0;
+  const stream = countyPartStream(manifest,total,(key,i) => {
+    browserRequests++;
+    return req('/upload/'+key+'/'+i);
+  });
+  assert.equal(browserRequests,0);
+  assert.equal(await digest(stream),hash);
+  assert.equal(browserRequests,64);
+
+  const prepare = db.prepare.bind(db);
+  let selects = 0;
+  db.prepare = query => {
+    if (query.startsWith('SELECT')) assert.ok(++selects < 48, 'one worker request exceeded its query budget');
+    return prepare(query);
+  };
+  assert.equal(await digest((await req('')).body),hash);
+  assert.equal(selects,34);
+  assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM county_log').get().n,1);
 });

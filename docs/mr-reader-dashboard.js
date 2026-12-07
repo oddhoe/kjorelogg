@@ -1,6 +1,7 @@
 import {buildReaderOverview, readerStatusLabels} from './mr-reader-data.js';
 import {createReaderMap, readerMapColors} from './mr-reader-map.js';
 import {renderReaderAsphalt} from './mr-reader-asphalt.js';
+import {countyPartStream} from './mr-county-view.js';
 
 const number = new Intl.NumberFormat('nb-NO');
 const distance = new Intl.NumberFormat('nb-NO', {maximumFractionDigits: 2});
@@ -25,7 +26,9 @@ export function connectCountySource(button, status, showSnapshot) {
     delete status.dataset.error;
     status.textContent = 'Henter sist lagrede fylkeslogg …';
     try {
-      const response = await fetch('/api/logg', {cache:'no-store', redirect:'error'})
+      const nordland = globalThis.KJORELOGG_PILOT?.id === '18';
+      const options = {cache:'no-store', redirect:'error'};
+      const response = await fetch(nordland ? '/api/logg?parts=1' : '/api/logg', options)
         .catch(() => { throw new Error('Sjekk nettet og last siden på nytt for å kontrollere innloggingen.'); });
       if (response.status === 204) {
         status.textContent = savedVersion
@@ -39,7 +42,12 @@ export function connectCountySource(button, status, showSnapshot) {
       if (version === savedVersion) {
         await response.body.cancel();
       } else {
-        const log = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+        let compressed = response.body;
+        if (nordland && response.headers.get('Content-Type')?.startsWith('application/json')) {
+          compressed = countyPartStream(await response.json(), 64 * 1048576,
+            (id,i) => fetch('/api/logg/upload/' + id + '/' + i, options));
+        }
+        const log = await new Response(compressed.pipeThrough(new DecompressionStream('gzip'))).json();
         const exportedAt = showSnapshot(log);
         savedVersion = version;
         sourceDescription = 'Lagret fylkeslogg · Versjon ' + version + (exportedAt ? ' · Eksportert ' + exportedAt : '');
