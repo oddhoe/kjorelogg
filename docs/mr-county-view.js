@@ -53,7 +53,7 @@ export function openCountyView(snapshot, version, localSaveFailed) {
     #mr-county-view input{width:100%;box-sizing:border-box}
     #mr-county-view ol{padding:0;list-style:none} #mr-county-view li{border-top:1px solid #58616e;padding:.6rem 0;overflow-wrap:anywhere}
     #mr-county-view li p{margin:.2rem 0} #mr-county-view li small{color:#c6d1de} #mr-county-view nav,#mr-county-view header{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
-    #mr-county-view button:disabled{opacity:.5}
+    #mr-county-view button:disabled{opacity:.5} #mr-county-view [hidden]{display:none}
   </style>
   <header><h2 id="mr-view-title">MR-fylkeslogg · lesevisning</h2><button type="button" data-close autofocus>Lukk</button></header>
   <p data-source></p><p data-storage hidden></p>
