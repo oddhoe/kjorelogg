@@ -165,7 +165,7 @@ const clientScript=String.raw`(function client(){
   const el=document.createElement('button');el.className=exportButton.className;el.textContent=label;
   exportButton.parentNode.insertBefore(el,exportButton);
   el.onclick=async()=>{
-   if(busy||!_appReady)return;
+   if(busy||!_appReady||document.getElementById('mr-county-view'))return;
    busy=true;
    try{await fn(message=>{el.textContent=message})}catch(e){alert(e.message)}finally{busy=false;el.textContent=label}
   };
@@ -207,11 +207,11 @@ const clientScript=String.raw`(function client(){
   const result=await request(path+'/complete',{method:'POST'});
   remember((await result.json()).version);alert('Fylkesloggen er lagret i MR.');
  });
- action('Hent fylkeslogg fra MR',async progress=>{
+ async function loadCountyLog(progress,readOnly){
   if(gps.watching)throw Error('Stopp GPS før du henter fylkesloggen.');
   const res=await request('?parts=1');
   if(res.status===204){alert('MR-databasen har ingen lagret fylkeslogg ennå.');return}
-  if(!confirm('Hente lagret fylkeslogg til denne enheten? Eksporter først lokale kjøringer du vil beholde.'))return;
+  if(!readOnly&&!confirm('Hente lagret fylkeslogg til denne enheten? Eksporter først lokale kjøringer du vil beholde.'))return;
   let compressed=res.body;
   if(res.headers.get('Content-Type')?.startsWith('application/json')){
    const {id,size,chunkBytes}=await res.json(),parts=[];
@@ -226,8 +226,18 @@ const clientScript=String.raw`(function client(){
    compressed=new Blob(parts).stream();
   }
   const blob=await new Response(compressed.pipeThrough(new DecompressionStream('gzip'))).blob();
-  await importAppDataFromFile(blob);remember(res.headers.get('X-Version'));alert('Fylkesloggen er hentet.');
- });
+  const version=res.headers.get('X-Version');
+  if(!readOnly){
+   try{
+    await importAppDataFromFile(blob);
+    remember(version);alert('Fylkesloggen er hentet.');return;
+   }catch(error){if(error.code!=='IMPORT_STORAGE_UNAVAILABLE')throw error}
+  }
+  const {openCountyView}=await import('./mr-county-view.js');
+  openCountyView(JSON.parse(await blob.text()),version,!readOnly);
+ }
+ action('Hent fylkeslogg fra MR',progress=>loadCountyLog(progress,false));
+ action('Vis fylkeslogg fra MR',progress=>loadCountyLog(progress,true));
 })();`;
 export default {async fetch(req,env){
  const url=new URL(req.url);
@@ -238,7 +248,7 @@ export default {async fetch(req,env){
  }
  if(req.method!=='GET')return new Response(null,{status:405});
  const path=url.pathname==='/'?'index.html':url.pathname.slice(1);
- if(!['index.html','nsm-zones.geojson'].includes(path)&&!/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path))return new Response(null,{status:404});
+ if(!['index.html','nsm-zones.geojson','mr-county-view.js'].includes(path)&&!/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path))return new Response(null,{status:404});
  // Sonefilen fornyes av den daglige, validerte kildekontrollen på main.
  const source='https://raw.githubusercontent.com/oddhoe/kjorelogg/'+env.APP_REVISION+'/docs/';
  const assetUrl=path==='nsm-zones.geojson'?'https://raw.githubusercontent.com/oddhoe/kjorelogg/main/docs/nsm-zones.geojson':source+path;

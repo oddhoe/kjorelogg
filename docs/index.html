@@ -54,7 +54,7 @@ if(!window.L){
 .nsm-status [hidden]{display:none!important}
 .nsm-status :focus-visible{outline:2px solid #fff;outline-offset:-3px}
 @media(max-height:500px){.nsm-status{top:6px;right:8px;font-size:11px}.nsm-status>summary{min-height:36px;font-size:12px}}
-</style></head><body><div id="app"><div class="top-bar"><div><div class="label" id="hdr-label">Vegmåling · V 27.0.3</div><h1 id="hdr-title">Kjørelogg</h1><div class="sub" id="hdr-sub">Klar</div></div><div class="top-actions"><button class="menu-btn" id="menu-btn" title="Meny">⋯</button></div></div><div id="top-menu"><button class="menu-item" id="btn-refreshcenter">🔄 Oppdater området</button><div class="menu-sep"></div><div class="menu-section-title">Vegkategorier</div><div class="menu-cat-wrap"><button class="cat-chip" data-cat="E">EV</button> <button class="cat-chip" data-cat="EGSV">EV-GSV</button> <button class="cat-chip" data-cat="R">RV</button> <button class="cat-chip" data-cat="RGSV">RV-GSV</button> <button class="cat-chip active" data-cat="F">FV</button> <button class="cat-chip" data-cat="FGSV">FV-GSV</button> <button class="cat-chip" data-cat="K">KV</button> <button class="cat-chip" data-cat="KGSV">KV-GSV</button> <div id="kgsv-langs-wrap" style="display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:4px;border-top:1px solid rgba(255,255,255,.1);margin-top:2px"><button class="kgsv-langs-btn" data-langs="F">langs FV</button><button class="kgsv-langs-btn" data-langs="E">langs EV</button><button class="kgsv-langs-btn" data-langs="R">langs RV</button></div><button class="cat-mini" id="cat-all">Alle</button> <button class="cat-mini" id="cat-none">Ingen</button></div><div class="menu-sep"></div><button class="menu-item" id="btn-export">📤 Eksporter</button> <button class="menu-item" id="btn-restoresnap">⏪ Gjenopprett fra snapshot</button> <button class="menu-item" id="btn-exportgpx">🛰 Eksporter GPX-spor</button> <button class="menu-item" id="btn-import">📥 Importer fremdrift</button>
+</style></head><body><div id="app"><div class="top-bar"><div><div class="label" id="hdr-label">Vegmåling · V 27.0.4</div><h1 id="hdr-title">Kjørelogg</h1><div class="sub" id="hdr-sub">Klar</div></div><div class="top-actions"><button class="menu-btn" id="menu-btn" title="Meny">⋯</button></div></div><div id="top-menu"><button class="menu-item" id="btn-refreshcenter">🔄 Oppdater området</button><div class="menu-sep"></div><div class="menu-section-title">Vegkategorier</div><div class="menu-cat-wrap"><button class="cat-chip" data-cat="E">EV</button> <button class="cat-chip" data-cat="EGSV">EV-GSV</button> <button class="cat-chip" data-cat="R">RV</button> <button class="cat-chip" data-cat="RGSV">RV-GSV</button> <button class="cat-chip active" data-cat="F">FV</button> <button class="cat-chip" data-cat="FGSV">FV-GSV</button> <button class="cat-chip" data-cat="K">KV</button> <button class="cat-chip" data-cat="KGSV">KV-GSV</button> <div id="kgsv-langs-wrap" style="display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:4px;border-top:1px solid rgba(255,255,255,.1);margin-top:2px"><button class="kgsv-langs-btn" data-langs="F">langs FV</button><button class="kgsv-langs-btn" data-langs="E">langs EV</button><button class="kgsv-langs-btn" data-langs="R">langs RV</button></div><button class="cat-mini" id="cat-all">Alle</button> <button class="cat-mini" id="cat-none">Ingen</button></div><div class="menu-sep"></div><button class="menu-item" id="btn-export">📤 Eksporter</button> <button class="menu-item" id="btn-restoresnap">⏪ Gjenopprett fra snapshot</button> <button class="menu-item" id="btn-exportgpx">🛰 Eksporter GPX-spor</button> <button class="menu-item" id="btn-import">📥 Importer fremdrift</button>
 <button class="menu-item" id="btn-import-asphalt">🛣 Importer asfaltplan Excel</button>
 <button class="menu-item" id="btn-clear-asphalt">🧹 Fjern asfaltplan</button><div class="menu-sep"></div><button class="menu-item" id="btn-offline">💾 Offline-cache</button> <button class="menu-item" id="btn-offlinemode">✈️ Offline-modus AV</button> <button class="menu-item" id="btn-datasaver">💾 Datasparing PÅ</button> <button class="menu-item" id="btn-backgroundgps">📍 Bakgrunns-GPS PÅ</button> <button class="menu-item" id="btn-sideanlegg">🅿️ Sideanlegg AV</button> <button class="menu-item" id="btn-ramper">🔀 Ramper AV</button> <button class="menu-item" id="btn-cleansideanlegg">🧹 Rens sideanlegg fra historikk</button> <button class="menu-item" id="btn-repairgeom">🔧 Reparer geometri</button> <button class="menu-item" id="btn-repairdir">🔄 Korriger retning</button> <button class="menu-item" id="btn-manualcenter">📍 Sett manuell kartmarkør</button> <button class="menu-item" id="btn-clearmanual">🧹 Fjern manuell markør</button>  <div class="menu-sep"></div><button class="menu-item" onclick="resetAll()">🗑 Nullstill</button></div><input type="file" id="import-file" class="hidden-file" accept="application/json,.json,.geojson">
 <input type="file" id="asphalt-file" class="hidden-file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"><div class="gps-sticky"><div id="gps-ui"></div></div><div class="tab-bar"><button class="tab active" data-tab="overview">Oversikt</button> <button class="tab" data-tab="table">Tabell</button> <button class="tab" data-tab="map">🗺 Kart</button> <button class="tab" data-tab="progress">📊 Fremdrift</button></div><div class="content active" id="tab-overview"><div id="secure-warning" class="notice" style="display:none">GPS krever normalt HTTPS eller localhost.</div><div id="overview-tools"><div class="ov-row"><label class="ov-field"><span>Radius</span> <input id="radius" type="number" min="1" max="100" step="1" value="10"></label> <label class="ov-field"><span>Fylke</span> <select id="fylke"><option value="">Fylke fra posisjon</option><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></label> <button id="refresh" class="ov-btn ov-primary">Oppdater</button></div></div><div id="message-area"></div><div class="stats-bar"><div class="stats-inner"><div class="prog-row"><div class="prog-bar"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div><div class="stat-text" id="stat-text">0 · 0 km</div></div></div></div><div id="road-list"><div class="loading">Ingen data ennå.</div></div></div><div class="content" id="tab-table"><div class="table-controls"><input id="table-filter" placeholder="Filtrer veg / segment..."> <select id="table-sort"><option value="dist-asc">Avstand (nærmest)</option><option value="veg-asc">Veg (A–Å)</option><option value="veg-desc">Veg (Å–A)</option><option value="len-desc">Lengde (lengst)</option><option value="len-asc">Lengde (kortest)</option><option value="dist-desc">Avstand (lengst)</option></select> <button id="table-select-all" class="table-btn sel">☑️ Velg alle</button>  <button id="table-set-done" class="table-btn done">✅ Sett ferdig</button> <button id="table-set-skip" class="table-btn clear">⛔ Kjøres ikke</button> <button id="table-clear-selection" class="table-btn clear">↩ Nullstill valg</button></div><div class="table-wrap"><table id="road-table"><thead><tr><th>Kat</th><th>Veg</th><th>Segment</th><th>Lengde km</th><th>Avstand m</th><th>Rute</th></tr></thead><tbody></tbody></table></div></div><div class="content" id="tab-map"><details id="nsm-status" class="nsm-status" data-level="info">
@@ -150,7 +150,7 @@ const FYLKER=[
 {id:'34',name:'Innlandet'},{id:'39',name:'Vestfold'},{id:'40',name:'Telemark'},{id:'42',name:'Agder'},
 {id:'11',name:'Rogaland'},{id:'46',name:'Vestland'},{id:'15',name:'Møre og Romsdal'},{id:'50',name:'Trøndelag'},
 {id:'18',name:'Nordland'},{id:'55',name:'Troms'},{id:'56',name:'Finnmark'}];
-const APP_VERSION='V 27.0.3';
+const APP_VERSION='V 27.0.4';
 
 const FYLKE_BBOX={
 '31':[10.45,58.75,12.10,59.85],'32':[10.15,59.35,12.25,60.60],'3':[10.45,59.75,11.00,60.05],
@@ -1676,6 +1676,69 @@ async function writeLargeProgressCopy(value){
  throw new Error('Kunne ikke bekrefte stor lokal reservekopi ('+errors.join(', ')+').');
 }
 
+// I den komprimerte importreserven lagres normaliserte GPS-punkter som differanser.
+// Andre punktformater beholdes som de er; eksportformatet til brukeren er uendret.
+function packProgressTracks(payload){
+ const routes=payload.snap.routeLog;
+ const packedRoutes={...routes},tracks=[];
+ for(const [key,route] of Object.entries(routes||{})){
+  for(const dir of ['fwd','rev']){
+   const points=route?.[dir];
+   if(!Array.isArray(points)||points.length<2)continue;
+   const times=[],lats=[],lons=[],flags=[];
+   let ts=0,lat=0,lon=0;
+   for(const point of points){
+    if(!point||typeof point!=='object'||Array.isArray(point))break;
+    if(Object.keys(point).some(k=>!['ts','lat','lon','syn','dr'].includes(k)))break;
+    if(('syn' in point&&point.syn!==1)||('dr' in point&&point.dr!==1))break;
+    const y=Math.round(point.lat*1e7),x=Math.round(point.lon*1e7),dt=point.ts-ts;
+    if(!Number.isSafeInteger(point.ts)||Object.is(point.ts,-0)||!Number.isSafeInteger(dt)||
+       !Number.isSafeInteger(y)||Object.is(y,-0)||!Object.is(y/1e7,point.lat)||Math.abs(y)>900000000||
+       !Number.isSafeInteger(x)||Object.is(x,-0)||!Object.is(x/1e7,point.lon)||Math.abs(x)>1800000000)break;
+    times.push(dt);lats.push(y-lat);lons.push(x-lon);
+    if(point.syn||point.dr)flags.push(times.length-1,(point.syn?1:0)|(point.dr?2:0));
+    ts=point.ts;lat=y;lon=x;
+   }
+   if(times.length!==points.length)continue;
+   if(packedRoutes[key]===route)packedRoutes[key]={...route};
+   delete packedRoutes[key][dir];
+   tracks.push([key,dir,times,lats,lons,flags]);
+  }
+ }
+ return {value:tracks.length?{...payload,snap:{...payload.snap,routeLog:packedRoutes}}:payload,tracks};
+}
+function unpackProgressTracks(encoded){
+ const {value,tracks}=encoded;
+ const invalid=()=>new Error('Importreserven inneholder ugyldige GPS-spor.');
+ if(!value?.snap||!Array.isArray(tracks))throw invalid();
+ if(!tracks.length)return value;
+ const routes={...value.snap.routeLog};
+ for(const [key,dir,times,lats,lons,flags] of tracks){
+  if(!Object.hasOwn(routes,key)||(dir!=='fwd'&&dir!=='rev')||Object.hasOwn(routes[key],dir)||
+     !Array.isArray(times)||!Array.isArray(lats)||!Array.isArray(lons)||!Array.isArray(flags)||
+     times.length!==lats.length||times.length!==lons.length||flags.length%2)throw invalid();
+  let ts=0,lat=0,lon=0,flagIndex=0;
+  const points=[];
+  for(let i=0;i<times.length;i++){
+   if(!Number.isSafeInteger(times[i])||!Number.isSafeInteger(lats[i])||!Number.isSafeInteger(lons[i]))throw invalid();
+   ts+=times[i];lat+=lats[i];lon+=lons[i];
+   if(!Number.isSafeInteger(ts)||!Number.isSafeInteger(lat)||Math.abs(lat)>900000000||
+      !Number.isSafeInteger(lon)||Math.abs(lon)>1800000000)throw invalid();
+   const point={ts,lat:lat/1e7,lon:lon/1e7};
+   if(flags[flagIndex]===i){
+    const mask=flags[flagIndex+1];
+    if(mask!==1&&mask!==2&&mask!==3)throw invalid();
+    if(mask&1)point.syn=1;
+    if(mask&2)point.dr=1;
+    flagIndex+=2;
+   }
+   points.push(point);
+  }
+  if(flagIndex!==flags.length)throw invalid();
+  routes[key]={...routes[key],[dir]:points};
+ }
+ return {...value,snap:{...value.snap,routeLog:routes}};
+}
 function roadTileForArea(lat,lon,radiusKm,fylke,keys=activeRoadFilterKeys()){
  // Navnet og NVDB-utsnittet skal beskrive samme område for alle posisjoner i ruten.
  const stepKm=Math.min(2,radiusKm/5),step=stepKm/111.32;
@@ -2508,10 +2571,58 @@ function newImportGeneration(){
 function withImportLock(action){
  return navigator.locks?.request?navigator.locks.request(IMPORT_RECOVERY_KEY,action):action();
 }
+// 15 data bits per UTF-16 code unit. Avoid NUL and surrogates so Web Storage can
+// round-trip the entire gzip member in one atomic setItem, even when replacing it.
+function packStorageBytes(bytes){
+ const chunks=[],chars=[];
+ let bits=0,buffer=0;
+ for(const byte of bytes){
+  buffer=(buffer<<8)|byte;
+  bits+=8;
+  if(bits>=15){
+   bits-=15;
+   chars.push(32+((buffer>>>bits)&32767));
+   if(chars.length===8192){chunks.push(String.fromCharCode(...chars));chars.length=0}
+  }
+ }
+ if(bits)chars.push(32+((buffer<<(15-bits))&32767));
+ chunks.push(String.fromCharCode(...chars));
+ return chunks.join('');
+}
+function unpackStorageBytes(text,size){
+ if(!Number.isSafeInteger(size)||size<=0||Math.ceil(size*8/15)!==text.length)throw new Error('Ufullstendig lokal reservekopi');
+ const bytes=new Uint8Array(size);
+ let bits=0,buffer=0,pos=0;
+ for(let i=0;i<text.length;i++){
+  const value=text.charCodeAt(i)-32;
+  if(value<0||value>32767)throw new Error('Ugyldig lokal reservekopi');
+  buffer=(buffer<<15)|value;
+  bits+=15;
+  while(bits>=8&&pos<size){bits-=8;bytes[pos++]=(buffer>>>bits)&255}
+ }
+ if(pos!==size||(buffer&((1<<bits)-1))!==0)throw new Error('Ufullstendig lokal reservekopi');
+ return bytes;
+}
+async function encodePackedRecovery(payload,generation){
+ const blob=new Blob([JSON.stringify(packProgressTracks(payload))]);
+ const stream=blob.stream().pipeThrough(new CompressionStream('gzip'));
+ const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+ return 'MRGZ1|'+generation+'|'+bytes.length+'|'+packStorageBytes(bytes);
+}
+async function decodePackedRecovery(manifest){
+ const bytes=unpackStorageBytes(manifest.packed,manifest.bytes);
+ const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+ return unpackProgressTracks(JSON.parse(await new Response(stream).text()));
+}
 function readImportManifest(){
  let raw=null;
  try{raw=localStorage.getItem(IMPORT_RECOVERY_KEY)}catch(e){if(_importRecovery)throw e}
  if(raw===null)return null;
+ if(raw.startsWith('MRGZ1|')){
+  const header=/^MRGZ1\|([A-Za-z0-9-]{1,80})\|([1-9]\d{0,9})\|/.exec(raw);
+  if(!header)throw new Error('Ugyldig komprimert importkopi');
+  return {generation:header[1],bytes:Number(header[2]),packed:raw.slice(header[0].length)};
+ }
  const record=JSON.parse(raw);
  if(!record?.generation)throw new Error('Den lokale importkopien kunne ikke leses');
  return record;
@@ -2539,7 +2650,9 @@ async function restoreImportRecovery(){
   try{await clearImportManifest(manifest)}catch(e){console.warn('Kunne ikke rydde brukt importkopi',e)}
   return false;
  }
- const recovery=manifest.pointer?await readLargeProgressCopy(manifest.pointer):manifest;
+ let recovery=manifest;
+ if(manifest.pointer)recovery=await readLargeProgressCopy(manifest.pointer);
+ else if(manifest.packed!==undefined)recovery=await decodePackedRecovery(manifest);
  if(!recovery?.snap?.state||!Array.isArray(recovery.extras))throw new Error('Den lokale importkopien kunne ikke leses');
  installImportedProgress(recovery.snap);
  _importRecovery={generation:manifest.generation,extras:recovery.extras};
@@ -2554,25 +2667,40 @@ async function restoreImportRecovery(){
  return true;
 }
 async function writeImportRecovery(snap,extras,generation,preferFile,previous){
- let failure=null;
- for(const file of preferFile?[true,false]:[false,true]){
+ const payload={snap,extras};
+ const canPack=typeof CompressionStream==='function'&&typeof DecompressionStream==='function';
+ // A private browser can expose only Web Storage. Avoid building a second 30 MB
+ // blob for file APIs that are already known to be absent.
+ const hasFileStore=typeof navigator.storage?.getDirectory==='function'||typeof caches!=='undefined';
+ let order=preferFile?['file','packed','json']:['json','file','packed'];
+ if(previous?.packed!==undefined)order=['packed','file','json'];
+ const reasons=[];
+ for(const kind of order){
+  if((kind==='packed'&&!canPack)||(kind==='file'&&!hasFileStore))continue;
   let pointer=null;
   try{
-   const payload={snap,extras};
-   if(file)pointer=await writeLargeProgressCopy(payload);
-   const json=JSON.stringify(file?{generation,pointer}:{generation,...payload});
-   localStorage.setItem(IMPORT_RECOVERY_KEY,json);
-   if(localStorage.getItem(IMPORT_RECOVERY_KEY)!==json)throw new Error('Den lokale importkopien kunne ikke leses tilbake');
+   let serialized;
+   if(kind==='file'){
+    pointer=await writeLargeProgressCopy(payload);
+    serialized=JSON.stringify({generation,pointer});
+   }else if(kind==='packed'){
+    serialized=await encodePackedRecovery(payload,generation);
+   }else{
+    serialized=JSON.stringify({generation,...payload});
+   }
+   localStorage.setItem(IMPORT_RECOVERY_KEY,serialized);
+   if(localStorage.getItem(IMPORT_RECOVERY_KEY)!==serialized)throw new Error('Den lokale importkopien kunne ikke leses tilbake');
    _importRecovery={generation,extras};
    await pruneImportFile(previous?.pointer);
    return true;
   }catch(e){
    // A verified file may already be referenced if the final local read was blocked.
    if(pointer){try{if(readImportManifest()?.pointer?.id!==pointer.id)await pruneImportFile(pointer)}catch(readError){}}
-   failure=failure?new Error(storageErrorText(failure)+'. '+storageErrorText(e)):e;
+   const reason=isQuotaError(e)?'for lite ledig lagringsplass for dette nettstedet':storageErrorText(e);
+   if(!reasons.includes(reason))reasons.push(reason);
   }
  }
- throw failure;
+ throw new Error(reasons.join('. '));
 }
 function storageErrorText(e){
  if(isQuotaError(e))return 'for lite ledig lagringsplass';
@@ -2597,7 +2725,7 @@ async function commitImportedProgress(snap,extras,fileSize){
   }catch(e){failure=storageErrorText(e)}
  }
  try{await writeImportRecovery(snap,extras,newImportGeneration(),fileSize>1000000||!!previous?.pointer,previous);return 'lagret i nettleserens lokale reserve'}
- catch(e){throw new Error(`Fremdriften kunne ikke lagres. IndexedDB: ${failure}. Lokal reserve: ${storageErrorText(e)}. Behold importfilen og prøv igjen.`)}
+ catch(e){throw Object.assign(new Error(`Fremdriften kunne ikke lagres. IndexedDB: ${failure}. Lokal reserve: ${storageErrorText(e)}. Forrige logg er beholdt. Ta vare på importfilen.`),{code:'IMPORT_STORAGE_UNAVAILABLE'})}
 }
 function prepareImportedProgress(data,isAppExport){
  if(!isAppExport){
