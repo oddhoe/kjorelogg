@@ -54,7 +54,7 @@ if(!window.L){
 .nsm-status [hidden]{display:none!important}
 .nsm-status :focus-visible{outline:2px solid #fff;outline-offset:-3px}
 @media(max-height:500px){.nsm-status{top:6px;right:8px;font-size:11px}.nsm-status>summary{min-height:36px;font-size:12px}}
-</style></head><body><div id="app"><div class="top-bar"><div><div class="label" id="hdr-label">Vegmåling · V 27.0.4</div><h1 id="hdr-title">Kjørelogg</h1><div class="sub" id="hdr-sub">Klar</div></div><div class="top-actions"><button class="menu-btn" id="menu-btn" title="Meny">⋯</button></div></div><div id="top-menu"><button class="menu-item" id="btn-refreshcenter">🔄 Oppdater området</button><div class="menu-sep"></div><div class="menu-section-title">Vegkategorier</div><div class="menu-cat-wrap"><button class="cat-chip" data-cat="E">EV</button> <button class="cat-chip" data-cat="EGSV">EV-GSV</button> <button class="cat-chip" data-cat="R">RV</button> <button class="cat-chip" data-cat="RGSV">RV-GSV</button> <button class="cat-chip active" data-cat="F">FV</button> <button class="cat-chip" data-cat="FGSV">FV-GSV</button> <button class="cat-chip" data-cat="K">KV</button> <button class="cat-chip" data-cat="KGSV">KV-GSV</button> <div id="kgsv-langs-wrap" style="display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:4px;border-top:1px solid rgba(255,255,255,.1);margin-top:2px"><button class="kgsv-langs-btn" data-langs="F">langs FV</button><button class="kgsv-langs-btn" data-langs="E">langs EV</button><button class="kgsv-langs-btn" data-langs="R">langs RV</button></div><button class="cat-mini" id="cat-all">Alle</button> <button class="cat-mini" id="cat-none">Ingen</button></div><div class="menu-sep"></div><button class="menu-item" id="btn-export">📤 Eksporter</button> <button class="menu-item" id="btn-restoresnap">⏪ Gjenopprett fra snapshot</button> <button class="menu-item" id="btn-exportgpx">🛰 Eksporter GPX-spor</button> <button class="menu-item" id="btn-import">📥 Importer fremdrift</button>
+</style></head><body><div id="app"><div class="top-bar"><div><div class="label" id="hdr-label">Vegmåling · V 27.0.5</div><h1 id="hdr-title">Kjørelogg</h1><div class="sub" id="hdr-sub">Klar</div></div><div class="top-actions"><button class="menu-btn" id="menu-btn" title="Meny">⋯</button></div></div><div id="top-menu"><button class="menu-item" id="btn-refreshcenter">🔄 Oppdater området</button><div class="menu-sep"></div><div class="menu-section-title">Vegkategorier</div><div class="menu-cat-wrap"><button class="cat-chip" data-cat="E">EV</button> <button class="cat-chip" data-cat="EGSV">EV-GSV</button> <button class="cat-chip" data-cat="R">RV</button> <button class="cat-chip" data-cat="RGSV">RV-GSV</button> <button class="cat-chip active" data-cat="F">FV</button> <button class="cat-chip" data-cat="FGSV">FV-GSV</button> <button class="cat-chip" data-cat="K">KV</button> <button class="cat-chip" data-cat="KGSV">KV-GSV</button> <div id="kgsv-langs-wrap" style="display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:4px;border-top:1px solid rgba(255,255,255,.1);margin-top:2px"><button class="kgsv-langs-btn" data-langs="F">langs FV</button><button class="kgsv-langs-btn" data-langs="E">langs EV</button><button class="kgsv-langs-btn" data-langs="R">langs RV</button></div><button class="cat-mini" id="cat-all">Alle</button> <button class="cat-mini" id="cat-none">Ingen</button></div><div class="menu-sep"></div><button class="menu-item" id="btn-export">📤 Eksporter</button> <button class="menu-item" id="btn-restoresnap">⏪ Gjenopprett fra snapshot</button> <button class="menu-item" id="btn-exportgpx">🛰 Eksporter GPX-spor</button> <button class="menu-item" id="btn-import">📥 Importer fremdrift</button>
 <button class="menu-item" id="btn-import-asphalt">🛣 Importer asfaltplan Excel</button>
 <button class="menu-item" id="btn-clear-asphalt">🧹 Fjern asfaltplan</button><div class="menu-sep"></div><button class="menu-item" id="btn-offline">💾 Offline-cache</button> <button class="menu-item" id="btn-offlinemode">✈️ Offline-modus AV</button> <button class="menu-item" id="btn-datasaver">💾 Datasparing PÅ</button> <button class="menu-item" id="btn-backgroundgps">📍 Bakgrunns-GPS PÅ</button> <button class="menu-item" id="btn-sideanlegg">🅿️ Sideanlegg AV</button> <button class="menu-item" id="btn-ramper">🔀 Ramper AV</button> <button class="menu-item" id="btn-cleansideanlegg">🧹 Rens sideanlegg fra historikk</button> <button class="menu-item" id="btn-repairgeom">🔧 Reparer geometri</button> <button class="menu-item" id="btn-repairdir">🔄 Korriger retning</button> <button class="menu-item" id="btn-manualcenter">📍 Sett manuell kartmarkør</button> <button class="menu-item" id="btn-clearmanual">🧹 Fjern manuell markør</button>  <div class="menu-sep"></div><button class="menu-item" onclick="resetAll()">🗑 Nullstill</button></div><input type="file" id="import-file" class="hidden-file" accept="application/json,.json,.geojson">
 <input type="file" id="asphalt-file" class="hidden-file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"><div class="gps-sticky"><div id="gps-ui"></div></div><div class="tab-bar"><button class="tab active" data-tab="overview">Oversikt</button> <button class="tab" data-tab="table">Tabell</button> <button class="tab" data-tab="map">🗺 Kart</button> <button class="tab" data-tab="progress">📊 Fremdrift</button></div><div class="content active" id="tab-overview"><div id="secure-warning" class="notice" style="display:none">GPS krever normalt HTTPS eller localhost.</div><div id="overview-tools"><div class="ov-row"><label class="ov-field"><span>Radius</span> <input id="radius" type="number" min="1" max="100" step="1" value="10"></label> <label class="ov-field"><span>Fylke</span> <select id="fylke"><option value="">Fylke fra posisjon</option><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></label> <button id="refresh" class="ov-btn ov-primary">Oppdater</button></div></div><div id="message-area"></div><div class="stats-bar"><div class="stats-inner"><div class="prog-row"><div class="prog-bar"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div><div class="stat-text" id="stat-text">0 · 0 km</div></div></div></div><div id="road-list"><div class="loading">Ingen data ennå.</div></div></div><div class="content" id="tab-table"><div class="table-controls"><input id="table-filter" placeholder="Filtrer veg / segment..."> <select id="table-sort"><option value="dist-asc">Avstand (nærmest)</option><option value="veg-asc">Veg (A–Å)</option><option value="veg-desc">Veg (Å–A)</option><option value="len-desc">Lengde (lengst)</option><option value="len-asc">Lengde (kortest)</option><option value="dist-desc">Avstand (lengst)</option></select> <button id="table-select-all" class="table-btn sel">☑️ Velg alle</button>  <button id="table-set-done" class="table-btn done">✅ Sett ferdig</button> <button id="table-set-skip" class="table-btn clear">⛔ Kjøres ikke</button> <button id="table-clear-selection" class="table-btn clear">↩ Nullstill valg</button></div><div class="table-wrap"><table id="road-table"><thead><tr><th>Kat</th><th>Veg</th><th>Segment</th><th>Lengde km</th><th>Avstand m</th><th>Rute</th></tr></thead><tbody></tbody></table></div></div><div class="content" id="tab-map"><details id="nsm-status" class="nsm-status" data-level="info">
@@ -125,6 +125,7 @@ const _progressSelectedKeys=new Set(),_progressLayersByKey=new Map();
 let roads=[],skipKeys=new Set(),deletedGeomKeys=new Set(),drivenKeys=new Set(),oneWayKeys=new Set(),directionState={},selectedTableKeys=new Set(),visitLog={},geomCache={},routeLog={},roadComments={},manualMarker=null;
 let asphaltPlan=[];
 let gps={watching:false,watchId:null,lastPos:null,acc:null,speed:null,heading:null,activeKey:null,detectedFylke:null,activeDir:null,exitCount:0,_lastActiveKey:null,_lastActiveDir:null,_activeKeyLeftAt:null,_candidateKey:null,_candidateCount:0,_candidateDist:null,_sessionId:null,_sessionStartedAt:null,_dirFlipCandidate:null,_dirFlipCount:0,_dirDrivenM:0,_dirLastPos:null};
+let progressTabGeneration=0,progressPreparing=false,progressFitOnShow=false;
 let map=null,carMarker=null,carTailLayer=null,roadLayers=[],roadLayerGroup=null,progressMap=null,progressLayerGroup=null,_svgRenderer=null,_progressRenderer=null,_progressAutoFitDone=false;
 let speedLimits=[],currentSpeedLimit=null,speedLimitStartRefreshPending=false;
 let lastSpeedLimitArea=null,speedLimitRequest=null,speedLimitRetryAfter=0;
@@ -150,7 +151,7 @@ const FYLKER=[
 {id:'34',name:'Innlandet'},{id:'39',name:'Vestfold'},{id:'40',name:'Telemark'},{id:'42',name:'Agder'},
 {id:'11',name:'Rogaland'},{id:'46',name:'Vestland'},{id:'15',name:'Møre og Romsdal'},{id:'50',name:'Trøndelag'},
 {id:'18',name:'Nordland'},{id:'55',name:'Troms'},{id:'56',name:'Finnmark'}];
-const APP_VERSION='V 27.0.4';
+const APP_VERSION='V 27.0.5';
 
 const FYLKE_BBOX={
 '31':[10.45,58.75,12.10,59.85],'32':[10.15,59.35,12.25,60.60],'3':[10.45,59.75,11.00,60.05],
@@ -500,7 +501,10 @@ async function flushProgressPersistence(){
    per minutt under kjøring; vi vil ikke serialisere hele routeLog hver gang. Skrivingen samles og
    flushes når brukeren bytter app (visibilitychange) eller swiper bort (pagehide). */
 let _routeLogDirty=false,_directionDirty=false,_routeWriteTimer=null;
-function markRouteLogDirty(){_routeLogDirty=true;scheduleRouteWrites()}
+function markRouteLogDirty(key){
+ _coverageByRoad.delete(getRoadObjectForDisplay(key));
+ _routeLogDirty=true;scheduleRouteWrites();
+}
 function markDirectionDirty(){_directionDirty=true;scheduleRouteWrites()}
 function scheduleRouteWrites(){
  if(_routeWriteTimer)return;
@@ -914,7 +918,7 @@ function logRoadDrivePoint(key,dir,lat,lon){
  if(!directionState[key])directionState[key]={fwd:false,rev:false};
  directionState[key][dir+'LastTs']=now;
  if(!directionState[key][dir+'FirstTs'])directionState[key][dir+'FirstTs']=now;
- markRouteLogDirty();markDirectionDirty();scheduleLiveProgressRender();
+ markRouteLogDirty(key);markDirectionDirty();scheduleLiveProgressRender();
 }
 function getProgressRangeInfo(){
  const range=settings.progressRange||'all';
@@ -1000,11 +1004,10 @@ function getKeyEventTimes(key){
 function keyHasTimeInRange(key,rangeInfo=getProgressRangeInfo()){
  const {range,from,to}=rangeInfo;
  if(range==='all')return true;
- const times=getKeyEventTimes(key);
- // Status uten tidsstempel tas bare med når Periode = Alt.
- // For I dag / 7 dager / 14 dager / måned skal rapporten være streng på dato.
- if(!times.length)return false;
- return times.some(t=>t>=from&&t<=to);
+ const st=directionState[key]||{},inside=t=>t>=from&&t<=to;
+ if([st.fwdFirstTs,st.fwdLastTs,st.revFirstTs,st.revLastTs].some(t=>Number.isFinite(t)&&inside(t)))return true;
+ const log=routeLog[key];
+ return !!(log?.fwd?.some(p=>inside(p.ts))||log?.rev?.some(p=>inside(p.ts)));
 }
 function getKeyTimesInRange(key,rangeInfo=getProgressRangeInfo()){
  const times=getKeyEventTimes(key);
@@ -3730,7 +3733,7 @@ function maybeAdvanceDeadReckoning(){
  const arr=routeLog[_deadReckon.key][_deadReckon.dir]||(routeLog[_deadReckon.key][_deadReckon.dir]=[]);
  arr.push({ts:now,lat:+lat.toFixed(7),lon:+lon.toFixed(7),syn:1,dr:1});
  if(arr.length>=ROUTE_LOG_DECIMATE_AT)routeLog[_deadReckon.key][_deadReckon.dir]=decimateRouteLogArray(arr);
- markRouteLogDirty();
+ markRouteLogDirty(_deadReckon.key);
  markDirectionDriven(_deadReckon.key,_deadReckon.dir);
  scheduleLiveProgressRender();
  _deadReckon.lastDropTs=now;
@@ -4603,10 +4606,11 @@ function initProgressMap(){
   setMapError('progress-map-container','');
   const baseLayers=createBaseLayers(16);
   progressMap=L.map('progress-map-container',{center:gps.lastPos||[62.7,7.2],zoom:gps.lastPos?10:5,zoomControl:true,preferCanvas:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,inertia:false});
-  _progressRenderer=L.canvas({padding:.2,tolerance:8});
+  _progressRenderer=L.canvas({padding:.2,tolerance:16});
+  progressMap.on('moveend',scheduleProgressViewport);
   progressLayerGroup=L.layerGroup().addTo(progressMap);
   configureMapBackground(progressMap,baseLayers);
-  progressMap.whenReady(()=>{safeInvalidate(progressMap);updateProgressMap()});
+  // The visible tab sizes and paints the map once its layout is ready.
   return progressMap;
  }catch(e){console.error('Fremdriftskart init feilet',e);setMapError('progress-map-container','Fremdriftskart kunne ikke startes: '+(e?.message||e));return null}
 }
@@ -4624,25 +4628,122 @@ function* roadGeometryParts(parts){
   if(line.length>=2)yield line;
  }
 }
-function drawProgressGeometry(target,parts,color,weight,opacity,bounds,opts={}){
- const lines=[];
- for(const part of roadGeometryParts(parts)){
-  const line=part.map(([lon,lat])=>[lat,lon]);
-  lines.push(line);
-  pushBounds(bounds,line);
+// Keep a geographic record of every filtered road for totals, fit and selection.
+// Only paths in the current map area become Leaflet layers.
+function collectProgressGeometry(parts,color,weight,opacity,bounds,opts={}){
+ const lines=Array.from(roadGeometryParts(parts));
+ if(!lines.length)return false;
+ const extent={west:Infinity,south:Infinity,east:-Infinity,north:-Infinity};
+ for(const line of lines)for(const [lon,lat] of line){
+  extent.west=Math.min(extent.west,lon);extent.east=Math.max(extent.east,lon);
+  extent.south=Math.min(extent.south,lat);extent.north=Math.max(extent.north,lat);
  }
- if(!lines.length)return;
- const bind=layer=>{
-  if(!opts.interactiveKey)return;
-  registerProgressLayer(layer,opts.interactiveKey);
-  layer.on('click',e=>{
-   L.DomEvent.stopPropagation(e);
-   handleProgressRoadClick(opts.interactiveKey,e.latlng,opts.popup==='missing'?'missing':opts.status||'');
-  });
- };
- const style={color,weight,opacity,dashArray:opts.dashArray,renderer:opts.renderer,interactive:!!opts.interactiveKey,bubblingMouseEvents:false};
- bind(L.polyline(lines,style).addTo(target));
- if(opts.interactiveKey)bind(L.polyline(lines,{...style,color:'transparent',weight:Math.max(18,weight+12),opacity:0}).addTo(target));
+ pushBounds(bounds,[[extent.south,extent.west],[extent.north,extent.east]]);
+ const key=opts.interactiveKey;
+ if(!_progressLayersByKey.has(key))_progressLayersByKey.set(key,[]);
+ const record={lines,extent,key,status:opts.popup==='missing'?'missing':opts.status||'',style:{color,weight,opacity,dashArray:opts.dashArray||null},layer:null,selected:false};
+ _progressLayersByKey.get(key).push(record);
+ return true;
+}
+function progressRecordOverlaps(extent,view){
+ return extent.west<=view.getEast()&&extent.east>=view.getWest()&&extent.north>=view.getSouth()&&extent.south<=view.getNorth();
+}
+function progressZoomLines(lines,zoom,north,south){
+ // CSS pixels in Web Mercator. The highest absolute latitude gives the smallest
+ // latitude threshold in this geometry. Endpoints and breaks always survive.
+ const lonStep=.5*360/(256*2**zoom);
+ const latStep=lonStep*Math.cos(Math.max(Math.abs(north),Math.abs(south))*Math.PI/180);
+ return lines.map(line=>{
+  const first=line[0],out=[[first[1],first[0]]];
+  let prev=first;
+  for(let i=1;i<line.length-1;i++){
+   const p=line[i];
+   if(Math.abs(p[0]-prev[0])<lonStep&&Math.abs(p[1]-prev[1])<latStep)continue;
+   out.push([p[1],p[0]]);prev=p;
+  }
+  const last=line[line.length-1];out.push([last[1],last[0]]);
+  return out;
+ });
+}
+let _progressPaintFrame=null;
+function scheduleProgressViewport(){
+ if(_progressPaintFrame!==null)return;
+ _progressPaintFrame=requestAnimationFrame(()=>{_progressPaintFrame=null;paintProgressViewport()});
+}
+function paintProgressViewport(){
+ if(!progressMap||document.hidden||activeTabId()!=='progress')return;
+ const zoom=progressMap.getZoom(),viewport=progressMap.getBounds().pad(.2);
+ let added=false;
+ for(const [key,entries] of _progressLayersByKey)for(const record of entries){
+  if(!progressRecordOverlaps(record.extent,viewport)){
+   if(record.layer){progressLayerGroup.removeLayer(record.layer);record.layer=null}
+   continue;
+  }
+  if(record.layer&&record.zoom===zoom)continue;
+  const lines=progressZoomLines(record.lines,zoom,record.extent.north,record.extent.south);
+  if(record.layer){record.layer.setLatLngs(lines)}
+  else{
+   record.selected=_progressSelectedKeys.has(key);
+   const style=record.selected?selectedProgressStyle(record):record.style;
+   record.layer=L.polyline(lines,{...style,renderer:_progressRenderer,interactive:true,bubblingMouseEvents:false}).addTo(progressLayerGroup);
+   record.layer.on('click',e=>{L.DomEvent.stopPropagation(e);handleProgressRoadClick(key,e.latlng,record.status)});
+   added=true;
+  }
+  record.zoom=zoom;
+ }
+ // Reappearing roads retain the original layer order at overlaps.
+ if(added)for(const entries of _progressLayersByKey.values())for(const record of entries)record.layer?.bringToFront();
+ paintProgressHistory();
+}
+function selectedProgressStyle(record){return {color:'#00acc1',weight:record.style.weight+3,dashArray:'8,4'}}
+
+let _progressHistoryBlocks=[],_progressHistoryCanvas=null;
+function collectProgressHistory(points,range,bounds){
+ let count=0;
+ for(let start=0;start<points.length;start+=256){
+  const xy=[],extent={west:Infinity,south:Infinity,east:-Infinity,north:-Infinity};
+  for(let i=start;i<Math.min(start+256,points.length);i++){
+   const p=points[i];
+   if(p.ts<range.from||p.ts>range.to)continue;
+   const sin=Math.sin(p.lat*Math.PI/180);
+   xy.push((p.lon+180)/360,.5-Math.log((1+sin)/(1-sin))/(4*Math.PI));
+   extent.west=Math.min(extent.west,p.lon);extent.east=Math.max(extent.east,p.lon);
+   extent.south=Math.min(extent.south,p.lat);extent.north=Math.max(extent.north,p.lat);
+  }
+  if(!xy.length)continue;
+  _progressHistoryBlocks.push({extent,xy:Float64Array.from(xy)});
+  pushBounds(bounds,[[extent.south,extent.west],[extent.north,extent.east]]);
+  count+=xy.length/2;
+ }
+ return count;
+}
+function paintProgressHistory(){
+ if(!_progressHistoryBlocks.length){_progressHistoryCanvas?.remove();_progressHistoryCanvas=null;return}
+ if(!_progressHistoryCanvas){
+  _progressHistoryCanvas=L.DomUtil.create('canvas','leaflet-layer',progressMap.getPane('overlayPane'));
+  _progressHistoryCanvas.style.pointerEvents='none';
+ }
+ const canvas=_progressHistoryCanvas,size=progressMap.getSize(),ratio=Math.min(window.devicePixelRatio||1,2);
+ const origin=progressMap.getPixelBounds().min,scale=progressMap.options.crs.scale(progressMap.getZoom());
+ const width=Math.ceil(size.x*ratio),height=Math.ceil(size.y*ratio);
+ if(canvas.width!==width)canvas.width=width;
+ if(canvas.height!==height)canvas.height=height;
+ canvas.style.width=size.x+'px';canvas.style.height=size.y+'px';
+ L.DomUtil.setPosition(canvas,progressMap.containerPointToLayerPoint([0,0]));
+ const ctx=canvas.getContext('2d');ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,size.x,size.y);
+ ctx.fillStyle='#80cbc4';ctx.globalAlpha=.85;
+ const seen=new Set(),view=progressMap.getBounds().pad(.03);
+ for(const {extent,xy} of _progressHistoryBlocks){
+  if(!progressRecordOverlaps(extent,view))continue;
+  for(let i=0;i<xy.length;i+=2){
+   const x=Math.round(xy[i]*scale-origin.x),y=Math.round(xy[i+1]*scale-origin.y);
+   if(x< -3||x>=size.x+3||y< -3||y>=size.y+3)continue;
+   // Rounded identical marker centres have exactly the same footprint at this zoom.
+   const pixel=(y+3)*(size.x+6)+x+3;
+   if(seen.has(pixel))continue;
+   seen.add(pixel);ctx.beginPath();ctx.arc(x,y,3,0,2*Math.PI);ctx.fill();
+  }
+ }
 }
 
 // v2.0.33: STORE bugfix — Fremdrift mistet deler av kjørt strekning når radius ble satt til 1 km.
@@ -4653,16 +4754,17 @@ function drawProgressGeometry(target,parts,color,weight,opacity,bounds,opts={}){
 // av segmenter i nærområdet.
 function getRoadObjectForKey(key){
  // Brukes av aktiv-deteksjon. Foretrekker live-roads, faller tilbake til cache.
- return roads.find(r=>r.key===key)||geomCache[key]||null;
+ return roadByKeyAny(key);
 }
 function getRoadObjectForDisplay(key){
  // Brukes av Fremdrift, kartoverlay og rapporter. Foretrekker kumulativ cache, faller tilbake til live.
- return geomCache[key]||roads.find(r=>r.key===key)||null;
+ return geomCache[key]||roadByKeyAny(key);
 }
 function getRoadPartsForKey(key){
  // Returnerer alltid den mest komplette geometrien vi har lagret for nøkkelen.
  // Hvis cache og live har ulik lengde, returner den med flest punkter.
- const cached=geomCache[key],live=roads.find(r=>r.key===key);
+ const cached=geomCache[key],live=roadByKeyAny(key);
+ if(live===cached)return getGeomParts(cached);
  const cacheParts=getGeomParts(cached),liveParts=getGeomParts(live);
  if(live?.roadModel===ROAD_MODEL_VERSION&&cached?.roadModel!==ROAD_MODEL_VERSION&&liveParts.length)return liveParts;
  if(!cacheParts.length)return liveParts;
@@ -4672,7 +4774,44 @@ function getRoadPartsForKey(key){
 }
 function chainMeasures(chain){const m=[0];for(let i=0;i<chain.length-1;i++)m.push(m[m.length-1]+dM(chain[i][1],chain[i][0],chain[i+1][1],chain[i+1][0]));return m}
 function interpolateLonLat(a,b,t){return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]}
-function projectLatLonToChain(lat,lon,chain,measures){let best={m:null,d:Infinity,idx:-1,t:0};for(let i=0;i<chain.length-1;i++){const a=chain[i],b=chain[i+1],lat0=(a[1]+b[1]+lat)/3,mLat=111320,mLon=Math.cos(lat0*Math.PI/180)*111320;const ax=a[0]*mLon,ay=a[1]*mLat,bx=b[0]*mLon,by=b[1]*mLat,px=lon*mLon,py=lat*mLat,abx=bx-ax,aby=by-ay,ab2=abx*abx+aby*aby;const t=ab2?Math.max(0,Math.min(1,((px-ax)*abx+(py-ay)*aby)/ab2)):0,qx=ax+t*abx,qy=ay+t*aby,d=Math.hypot(px-qx,py-qy);if(d<best.d)best={m:measures[i]+(measures[i+1]-measures[i])*t,d,idx:i,t}}return best}
+// Contiguous segment ranges preserve the source order at junctions and on overlapping lines.
+function projectionBlocks(chain){
+ if(chain.length<=33)return null;
+ const blocks=[];
+ for(let start=0;start<chain.length-1;start+=32){
+  const end=Math.min(start+32,chain.length-1);
+  let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
+  for(let i=start;i<=end;i++){
+   const [x,y]=chain[i];
+   minLon=Math.min(minLon,x);maxLon=Math.max(maxLon,x);
+   minLat=Math.min(minLat,y);maxLat=Math.max(maxLat,y);
+  }
+  blocks.push({start,end,minLon,maxLon,minLat,maxLat});
+ }
+ return blocks;
+}
+function projectLatLonToChain(lat,lon,chain,measures,window=null,blocks=null){
+ let distance=Infinity,idx=-1,fraction=0;
+ function scan(start,end){
+  for(let i=start;i<end;i++){
+   const a=chain[i],b=chain[i+1];
+   if(window&&((a[1]<window.south&&b[1]<window.south)||(a[1]>window.north&&b[1]>window.north)||
+               (a[0]<window.west&&b[0]<window.west)||(a[0]>window.east&&b[0]>window.east)))continue;
+   const mLat=111320,mLon=Math.cos((a[1]+b[1]+lat)/3*Math.PI/180)*mLat;
+   const ax=a[0]*mLon,ay=a[1]*mLat,bx=b[0]*mLon,by=b[1]*mLat,px=lon*mLon,py=lat*mLat;
+   const dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;
+   const t=len2?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/len2)):0;
+   const d=Math.hypot(px-(ax+t*dx),py-(ay+t*dy));
+   if(d<distance){distance=d;idx=i;fraction=t}
+  }
+ }
+ if(window&&blocks){
+  for(const block of blocks){
+   if(block.maxLon>=window.west&&block.minLon<=window.east&&block.maxLat>=window.south&&block.minLat<=window.north)scan(block.start,block.end);
+  }
+ }else scan(0,chain.length-1);
+ return {m:idx<0?null:measures[idx]+(measures[idx+1]-measures[idx])*fraction,d:distance,idx,t:fraction};
+}
 function extractChainInterval(chain,measures,fromM,toM){if(chain.length<2||!Number.isFinite(fromM)||!Number.isFinite(toM)||toM<=fromM)return[];const total=measures[measures.length-1];fromM=Math.max(0,Math.min(total,fromM));toM=Math.max(0,Math.min(total,toM));if(toM<=fromM)return[];const coords=[];for(let i=0;i<chain.length-1;i++){const aM=measures[i],bM=measures[i+1];if(bM<fromM||aM>toM)continue;const segLen=bM-aM;if(segLen<=0)continue;const startT=Math.max(0,Math.min(1,(fromM-aM)/segLen)),endT=Math.max(0,Math.min(1,(toM-aM)/segLen));if(endT<=0||startT>=1||endT<startT)continue;const p1=interpolateLonLat(chain[i],chain[i+1],startT),p2=interpolateLonLat(chain[i],chain[i+1],endT),last=coords[coords.length-1];if(!last||dM(last[1],last[0],p1[1],p1[0])>1)coords.push(p1);if(dM(p1[1],p1[0],p2[1],p2[0])>0.2)coords.push(p2)}return coords.length>=2?[coords]:[]}
 function mergeIntervals(intervals,minLenM=5){const arr=(intervals||[]).filter(i=>Number.isFinite(i.start)&&Number.isFinite(i.end)&&i.end-i.start>=minLenM).sort((a,b)=>a.start-b.start),out=[];for(const it of arr){const last=out[out.length-1];if(last&&it.start<=last.end+20)last.end=Math.max(last.end,it.end);else out.push({start:it.start,end:it.end})}return out}
 function intersectIntervals(a,b){const out=[];let i=0,j=0;while(i<a.length&&j<b.length){const st=Math.max(a[i].start,b[j].start),en=Math.min(a[i].end,b[j].end);if(en>st+5)out.push({start:st,end:en});if(a[i].end<b[j].end)i++;else j++}return out}
@@ -4691,14 +4830,21 @@ function absorbOneWaySliversForDoneRoad(key,one,both){
  return {one:mergeIntervals(keep),both:mergeIntervals([...(both||[]),...promote])};
 }
 function measuredRoadChains(parts){
- return makeChainsFromParts(parts).map(chain=>({chain,measures:chainMeasures(chain)}));
+ return makeChainsFromParts(parts).map(chain=>({chain,measures:chainMeasures(chain),blocks:projectionBlocks(chain)}));
 }
 function nearestChainProjection(lat,lon,geometries,maxSnap){
+ // isVLL restricts road latitudes to 57..72°. This conservative envelope
+ // admits every segment within maxSnap under the projection's latitude-dependent scale.
+ const dLat=(maxSnap+0.001)/111320;
+ if(lat<57-dLat||lat>72+dLat)return null;
+ const edgeLat=Math.min(90,Math.max(72,Math.abs(lat)));
+ const dLon=dLat/Math.cos(edgeLat*Math.PI/180);
+ const window={south:lat-dLat,north:lat+dLat,west:lon-dLon,east:lon+dLon};
  let best=null,tied=false;
  for(const geometry of geometries){
-  const p=projectLatLonToChain(lat,lon,geometry.chain,geometry.measures);
+  const p=projectLatLonToChain(lat,lon,geometry.chain,geometry.measures,window,geometry.blocks);
   if(!Number.isFinite(p.m)||p.d>maxSnap)continue;
-  if(!best||p.d<best.d-0.001){best={...p,geometry};tied=false}
+  if(!best||p.d<best.d-0.001){p.geometry=geometry;best=p;tied=false}
   else if(Math.abs(p.d-best.d)<=0.001)tied=true;
  }
  return tied?null:best;
@@ -4766,7 +4912,7 @@ function maybeBridgeGapOnSameRoad(gap,key,dir){
   arr.sort((x,y)=>(x.ts||0)-(y.ts||0));
   if(arr.length>=ROUTE_LOG_DECIMATE_AT)routeLog[key][dir]=decimateRouteLogArray(arr);
   else if(arr.length>ROUTE_LOG_CAP)arr.splice(0,arr.length-ROUTE_LOG_CAP);
-  markRouteLogDirty();
+  markRouteLogDirty(key);
   // v2.0.33: marker også retningen som kjørt slik at Fremdrift fargelegger gjennom tunnelen.
   // Tidligere ble bare routeLog oppdatert, men coverage-visualisering krever directionState-flagg.
   markDirectionDriven(key,dir);
@@ -4832,6 +4978,8 @@ function buildCoveragePlanForChain(key,geometry,manualFull,hasGps){
  plan.both=both;plan.one=one;plan.oneKm=intervalsKm(one);plan.bothKm=intervalsKm(both);plan.totalKm=plan.oneKm+plan.bothKm;
  return plan;
 }
+// Keep only the latest input/result per road. Replaced road records are garbage collected.
+const _coverageByRoad=new WeakMap();
 function getCoverageDrawPlans(key,historicalPoints=null){
  const ds=directionState[key]||{};
  const explicitManual=!!ds.manualFull;
@@ -4844,12 +4992,22 @@ function getCoverageDrawPlans(key,historicalPoints=null){
  const implicitManual=!explicitManual&&!hasGps&&!!ds.fwd&&!!ds.rev;
  const manual=explicitManual||implicitManual;
  if(!manual&&!hasGps)return [];
- const geometries=measuredRoadChains(getRoadPartsForKey(key));
- const rec=getRoadObjectForDisplay(key)||getRoadObjectForKey(key),auxiliary=_isAuxRoad(rec);
+ const live=roadByKeyAny(key),rec=geomCache[key]||live;
+ if(!rec)return [];
+ const auxiliary=_isAuxRoad(rec),oneWay=_isOneWayKey(key);
+ const inputs=[key,rec.parts,live?.parts,rec.roadModel,live?.roadModel,rec.historicalParts,rec.historicalUntil,
+  manual,!!ds.fwd,!!ds.rev,auxiliary,oneWay,log.fwd,log.rev,log.fwd?.length,log.rev?.length,log.fwd?.[0],log.rev?.[0],
+  log.fwd?.at(-1),log.rev?.at(-1)];
+ const previous=_coverageByRoad.get(rec);
+ if(previous&&inputs.every((v,i)=>v===previous.inputs[i])){
+  if(historicalPoints)for(const point of previous.history)historicalPoints.push(point);
+  return previous.plans;
+ }
+ const history=[],geometries=measuredRoadChains(getRoadPartsForKey(key));
  const historicalUntil=Number(rec?.historicalUntil);
  const old=historicalUntil>0&&rec.historicalParts?.length?{parts:rec.historicalParts}:null;
  if(!geometries.length&&!old)return [];
- if(!manual||historicalPoints&&old){
+ if(!manual||old){
   const maxSnap=auxiliary?Math.max(ENTER_THRESH_M,14):Math.max(ENTER_THRESH_M*1.55,22);
   for(const dir of ['fwd','rev']){
    for(const [index,p] of (log[dir]||[]).entries()){
@@ -4860,7 +5018,7 @@ function getCoverageDrawPlans(key,historicalPoints=null){
     if(old&&Number.isFinite(p.ts)&&p.ts<=historicalUntil&&roadBBoxDist(p.lat,p.lon,old)<=maxSnap+2){
      const distance=roadDist(p.lat,p.lon,old);
      if(distance<=maxSnap&&(!match||distance<=match.d+0.001)){
-      if(historicalPoints&&!p.syn&&!p.dr)historicalPoints.push(p);
+      if(!p.syn&&!p.dr)history.push(p);
       continue;
      }
     }
@@ -4870,7 +5028,10 @@ function getCoverageDrawPlans(key,historicalPoints=null){
   }
  }
  const plans=geometries.map(g=>buildCoveragePlanForChain(key,g,manual,hasGps));
- return auxiliary&&!manual?plans.filter(plan=>plan.hasTrack):plans;
+ const visible=auxiliary&&!manual?plans.filter(plan=>plan.hasTrack):plans;
+ _coverageByRoad.set(rec,{inputs,plans:visible,history});
+ if(historicalPoints)for(const point of history)historicalPoints.push(point);
+ return visible;
 }
 function getCoverageDrawPlan(key,plans=getCoverageDrawPlans(key)){
  if(!plans.length)return null;
@@ -4888,21 +5049,17 @@ function getCoverageDrawPlan(key,plans=getCoverageDrawPlans(key)){
  return summary;
 }
 function drawCoverageIntervals(targetMap,plan,intervals,col,weight,opacity,bounds,opts={}){
- let drew=false;
- const bind=layer=>{if(!opts.interactiveKey)return;registerProgressLayer(layer,opts.interactiveKey);layer.on('click',e=>{L.DomEvent.stopPropagation(e);if(opts.popup==='progress')handleProgressRoadClick(opts.interactiveKey,e.latlng,opts.status||'')})};
- for(const it of intervals||[]){
-  const parts=extractChainInterval(plan.chain,plan.measures,it.start,it.end);
-  for(const part of parts){
-   const lls=part.map(c=>[c[1],c[0]]);
-   if(lls.length<2)continue;
-   const pl=L.polyline(lls,{color:col,weight,opacity,renderer:opts.renderer,interactive:!!opts.interactiveKey,bubblingMouseEvents:false}).addTo(targetMap);
-   bind(pl);
-   if(opts.interactiveKey){const hit=L.polyline(lls,{color:'transparent',weight:Math.max(18,weight+12),opacity:0,renderer:opts.renderer,interactive:true,bubblingMouseEvents:false}).addTo(targetMap);bind(hit)}
-   if(targetMap===map)roadLayers.push(pl);
-   pushBounds(bounds,lls);drew=true;
-  }
+ const parts=[];
+ for(const it of intervals||[])for(const part of extractChainInterval(plan.chain,plan.measures,it.start,it.end)){
+  if(part.length>=2)parts.push(part);
  }
- return drew;
+ if(!parts.length)return false;
+ if(opts.interactiveKey)return collectProgressGeometry(parts,col,weight,opacity,bounds,opts);
+ const lines=parts.map(part=>part.map(([lon,lat])=>[lat,lon]));
+ const pl=L.polyline(lines,{color:col,weight,opacity,renderer:opts.renderer,interactive:false}).addTo(targetMap);
+ if(targetMap===map)roadLayers.push(pl);
+ for(const line of lines)pushBounds(bounds,line);
+ return true;
 }
 function coverageDrawOptionsForKey(key,opts={}){
  const status=opts.status||getRoadStatus(key),oneAsDone=status==='done'||_isOneWayKey(key);
@@ -4947,11 +5104,6 @@ function ensureProgressEditingControls(){
  `;document.head.append(style);
  updateProgressSelectionUI();
 }
-function registerProgressLayer(layer,key){
- if(!key||layer.options.opacity===0)return;
- if(!_progressLayersByKey.has(key))_progressLayersByKey.set(key,[]);
- _progressLayersByKey.get(key).push({layer,selected:false,style:{color:layer.options.color,weight:layer.options.weight,dashArray:layer.options.dashArray||null}});
-}
 function updateProgressSelectionUI(){
  for(const key of _progressSelectedKeys)if(!_progressLayersByKey.has(key))_progressSelectedKeys.delete(key);
  for(const id of ['progress-select-btn','progress-select-btn-mobile']){const el=document.getElementById(id);if(el){el.setAttribute('aria-pressed',String(_progressSelectMode));el.disabled=_progressEditBusy}}
@@ -4959,7 +5111,7 @@ function updateProgressSelectionUI(){
  const count=document.getElementById('progress-selection-count');if(count)count.textContent=`${_progressSelectedKeys.size} valgt`;
  for(const id of ['progress-select-clear','progress-selection-skip','progress-selection-restore','progress-selection-remove']){const el=document.getElementById(id);if(el)el.disabled=_progressEditBusy||!_progressSelectedKeys.size}
  for(const id of ['progress-select-all','progress-select-viewport']){const el=document.getElementById(id);if(el)el.disabled=_progressEditBusy||!_progressLayersByKey.size}
- for(const [key,entries] of _progressLayersByKey)for(const entry of entries){const selected=_progressSelectedKeys.has(key);if(entry.selected===selected)continue;entry.layer.setStyle(selected?{color:'#00acc1',weight:entry.style.weight+3,dashArray:'8,4'}:entry.style);entry.selected=selected}
+ for(const [key,entries] of _progressLayersByKey)for(const entry of entries){const selected=_progressSelectedKeys.has(key);if(!entry.layer||entry.selected===selected)continue;entry.layer.setStyle(selected?selectedProgressStyle(entry):entry.style);entry.selected=selected}
 }
 function toggleProgressSelectionMode(){
  if(_progressEditBusy)return;
@@ -4970,15 +5122,22 @@ function toggleProgressSelectionMode(){
 function selectProgressRoads(inViewport){
  if(_progressEditBusy||!progressMap)return;
  const viewport=progressMap.getBounds();
- for(const [key,entries] of _progressLayersByKey)if(!inViewport||entries.some(({layer})=>progressLayerInViewport(layer,viewport)))_progressSelectedKeys.add(key);
+ for(const [key,entries] of _progressLayersByKey)if(!inViewport||entries.some(entry=>progressLayerInViewport(entry,viewport)))_progressSelectedKeys.add(key);
  updateProgressSelectionUI();
 }
-function progressLayerInViewport(layer,viewport){
- if(!viewport.intersects(layer.getBounds()))return false;
- const points=layer.getLatLngs();
- if(points.some(point=>viewport.contains(point)))return true;
+function progressLayerInViewport(record,viewport){
+ if(!progressRecordOverlaps(record.extent,viewport))return false;
  const box=L.bounds(progressMap.latLngToLayerPoint(viewport.getSouthWest()),progressMap.latLngToLayerPoint(viewport.getNorthEast()));
- for(let i=1;i<points.length;i++)if(L.LineUtil.clipSegment(progressMap.latLngToLayerPoint(points[i-1]),progressMap.latLngToLayerPoint(points[i]),box))return true;
+ for(const line of record.lines){
+  let prev=null;
+  for(const [lon,lat] of line){
+   const point=[lat,lon];
+   if(viewport.contains(point))return true;
+   const pixel=progressMap.latLngToLayerPoint(point);
+   if(prev&&L.LineUtil.clipSegment(prev,pixel,box))return true;
+   prev=pixel;
+  }
+ }
  return false;
 }
 function handleProgressRoadClick(key,latlng,status=''){
@@ -5218,7 +5377,12 @@ function progressPct(km,totalKm){
  return totalKm>0?((km/totalKm)*100).toFixed(1)+'%':'0.0%';
 }
 function updateProgressMap(opts={}){
- if(!progressMap||document.hidden)return;
+ const tab=document.getElementById('tab-progress');
+ if(progressPreparing||document.hidden||(tab?.classList&&!tab.classList.contains('active'))){
+  if(opts.fit)progressFitOnShow=true;
+  return;
+ }
+ if(!progressMap)return;
  if(gps.watching&&!opts.fit&&!opts.force){
   const now=Date.now();
   if(now-_lastProgressMapRenderTs<PROGRESS_MAP_ACTIVE_THROTTLE_MS)return;
@@ -5227,19 +5391,14 @@ function updateProgressMap(opts={}){
  if(!progressLayerGroup)progressLayerGroup=L.layerGroup().addTo(progressMap);
  progressLayerGroup.clearLayers();
  _progressLayersByKey.clear();
+ _progressHistoryBlocks=[];
  const bounds=[];let green=0,orange=0,red=0,missing=0,partialSnap=0,asphaltBlue=0,asphaltYellow=0,asphaltRed=0,asphaltOrange=0,asphaltSkipped=0,asphaltCount=0;
  const historyStyle={weight:6,opacity:.82},range=getProgressRangeInfo();
  let historicalCount=0;
- const drawFallbackGeom=(key,col,status)=>{const parts=getGeomParts(geomCache[key]);if(!parts.length){missing++;return 0}drawProgressGeometry(progressLayerGroup,parts,col,historyStyle.weight,historyStyle.opacity,bounds,{renderer:_progressRenderer,interactiveKey:key,popup:'progress',status});return calcPartsKm(parts)};
+ const drawFallbackGeom=(key,col,status)=>{const parts=getGeomParts(geomCache[key]);if(!parts.length){missing++;return 0}collectProgressGeometry(parts,col,historyStyle.weight,historyStyle.opacity,bounds,{renderer:_progressRenderer,interactiveKey:key,popup:'progress',status});return calcPartsKm(parts)};
  const drawKeyCoverage=(key,fallbackCol)=>{
   const historical=[],plans=getCoverageDrawPlans(key,historical);
-  let shownHistorical=0;
-  for(const p of historical){
-   if(p.ts<range.from||p.ts>range.to)continue;
-   const at=[p.lat,p.lon];
-   L.circleMarker(at,{radius:3,color:'#80cbc4',weight:1,fillOpacity:.85,renderer:_progressRenderer,interactive:false}).addTo(progressLayerGroup);
-   pushBounds(bounds,[at]);shownHistorical++;
-  }
+  const shownHistorical=collectProgressHistory(historical,range,bounds);
   historicalCount+=shownHistorical;
   const fallbackStatus=fallbackCol==='#43a047'?'done':'oneway',status=getRoadStatus(key,plans)||fallbackStatus,oneAsDone=status==='done'||_isOneWayKey(key);
   const cov=drawCoveragePlans(progressLayerGroup,key,bounds,coverageDrawOptionsForKey(key,{renderer:_progressRenderer,oneWeight:historyStyle.weight,oneOpacity:historyStyle.opacity,bothWeight:historyStyle.weight,bothOpacity:historyStyle.opacity,drawOne:oneAsDone?settings.progressShowDone:settings.progressShowOneway,drawBoth:settings.progressShowDone,interactiveKey:key,popup:'progress',status}),plans);
@@ -5273,7 +5432,7 @@ function updateProgressMap(opts={}){
    if(rec?.retiredFromNetwork||getProgressFylkeId()&&isLegacyAmbiguousKvKey(key,rec))continue;
    const parts=getGeomParts(rec);
    if(!parts.length)continue;
-   drawProgressGeometry(progressLayerGroup,parts,'#ef5350',3,.55,bounds,{renderer:_progressRenderer,interactiveKey:key,popup:'missing'});
+   collectProgressGeometry(parts,'#ef5350',3,.55,bounds,{renderer:_progressRenderer,interactiveKey:key,popup:'missing'});
    red+=calcPartsKm(parts);
   }
  }
@@ -5283,7 +5442,7 @@ function updateProgressMap(opts={}){
   if(isAsphaltProgressKey(key)||deletedGeomKeys.has(key)||!keyPassesCategoryFilter(key)||!keyPassesProgressFylke(key))continue;
   const parts=getGeomParts(geomCache[key]||roadByKeyAny(key));if(!parts.length)continue;
   skippedCount++;skippedKm+=calcPartsKm(parts);
-  if(settings.progressShowSkipped)drawProgressGeometry(progressLayerGroup,parts,'#757575',5,.9,bounds,{renderer:_progressRenderer,interactiveKey:key,popup:'progress',status:'skip',dashArray:'10,8'});
+  if(settings.progressShowSkipped)collectProgressGeometry(parts,'#757575',5,.9,bounds,{renderer:_progressRenderer,interactiveKey:key,popup:'progress',status:'skip',dashArray:'10,8'});
  }
 
  // Dekke-/asfaltplan tegnes KUN i Fremdrift.
@@ -5301,16 +5460,7 @@ function updateProgressMap(opts={}){
    asphaltCount++;
    const col=asphaltPlanColor(r,progressStatus);
    const weight=st==='done'?9:8,opacity=st==='done'?.98:.90;
-   for(const part of r.parts){
-    const lls=(part||[]).filter(isVLL).map(c=>[c[1],c[0]]);
-    if(lls.length<2)continue;
-    const line=L.polyline(lls,{color:col,weight,opacity,dashArray:st==='skip'?'10,8':null,renderer:_progressRenderer,interactive:true,bubblingMouseEvents:false}).addTo(progressLayerGroup);
-    registerProgressLayer(line,key);
-    line.on('click',e=>{L.DomEvent.stopPropagation(e);handleProgressRoadClick(key,e.latlng,st)});
-    const hit=L.polyline(lls,{color:'transparent',weight:Math.max(20,weight+12),opacity:0,renderer:_progressRenderer,interactive:true,bubblingMouseEvents:false}).addTo(progressLayerGroup);
-    hit.on('click',e=>{L.DomEvent.stopPropagation(e);handleProgressRoadClick(key,e.latlng,st)});
-    pushBounds(bounds,lls);
-   }
+   collectProgressGeometry(r.parts,col,weight,opacity,bounds,{interactiveKey:key,status:st,dashArray:st==='skip'?'10,8':null});
    const km=Number(r.matchKm)||calcPartsKm(r.parts);
    if(st==='done')asphaltBlue+=km;
    else if(st==='oneway')asphaltYellow+=km;
@@ -5341,6 +5491,7 @@ function updateProgressMap(opts={}){
    _progressAutoFitDone=true;
   }
  }
+ paintProgressViewport();
 }
 
 /* ───────────────────── LOAD / UPDATE ───────────────────── */
@@ -5438,7 +5589,48 @@ async function resetAll(){
   await flushProgressPersistence();renderAllViews();setMessage('Nullstilt.','success');
  }catch(e){console.warn('Nullstilling feilet',e);setMessage('Nullstilling kunne ikke bekreftes: '+(e?.message||e),'error')}
 }
+async function openProgressTab(generation){
+ const ok=await ensureLeafletReady();
+ if(generation!==progressTabGeneration)return;
+ if(!ok){setMapError('progress-map-container','Kartbiblioteket kunne ikke lastes. Prøv igjen med nettforbindelse.');return}
+ const m=initProgressMap();
+ if(!m)return;
+ const stats=document.getElementById('progress-stats');
+ progressPreparing=true;
+ let moved=false;
+ const markMoved=()=>{moved=true};
+ m.on('zoomstart dragstart',markMoved);
+ try{
+  await new Promise(requestAnimationFrame);
+  if(generation!==progressTabGeneration)return;
+  m.invalidateSize({animate:false,pan:false});
+  // Project each visible road once. Yield between roads so zoom and tab changes work
+  // while a large season is opening. The drawing pass reads the same plans.
+  const range=getProgressRangeInfo(),county=getProgressFylkeId();
+  let deadline=performance.now()+10,loading=false;
+  for(const [keys,enabled] of [[drivenKeys,settings.progressShowDone],[oneWayKeys,settings.progressShowOneway]]){
+   if(!enabled)continue;
+   for(const key of keys){
+    if(!isAsphaltProgressKey(key)&&keyPassesCategoryFilter(key)&&keyPassesProgressFylke(key,county)&&keyHasTimeInRange(key,range))getCoverageDrawPlans(key);
+    if(performance.now()<deadline)continue;
+    if(!loading){stats.textContent='Beregner fremdrift …';loading=true}
+    await new Promise(requestAnimationFrame);
+    if(generation!==progressTabGeneration)return;
+    deadline=performance.now()+10;
+   }
+  }
+ }finally{
+  m.off('zoomstart dragstart',markMoved);
+  if(generation===progressTabGeneration)progressPreparing=false;
+ }
+ if(moved)_progressAutoFitDone=true;
+ const fit=!moved&&(progressFitOnShow||!_progressAutoFitDone);
+ progressFitOnShow=false;
+ updateProgressMap({fit,force:true});
+}
 async function showTab(t){
+ const generation=++progressTabGeneration;
+ progressPreparing=false;
  ['overview','table','map','progress'].forEach(id=>document.getElementById('tab-'+id).classList.toggle('active',id===t));
  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
  if(t==='map'){
@@ -5447,12 +5639,7 @@ async function showTab(t){
   initMap();
   setTimeout(()=>{safeInvalidate(map);updateMapOverlay(false);if(gps.lastPos)updateMap(gps.lastPos[0],gps.lastPos[1]);setTimeout(()=>safeInvalidate(map),350)},80);
  }
- if(t==='progress'){
-  const ok=await ensureLeafletReady();
-  if(!ok){setMapError('progress-map-container','Leaflet ble ikke lastet. Legg vendor/leaflet.js + vendor/leaflet.css i apppakken, eller test med nett slik at CDN-fallback virker.');closeMenu();return}
-  initProgressMap();
-  setTimeout(()=>{safeInvalidate(progressMap);updateProgressMap({fit:true});setTimeout(()=>safeInvalidate(progressMap),350)},80);
- }
+ if(t==='progress'){closeMenu();await openProgressTab(generation);return}
  if(t==='overview'){renderStats();renderRoads()}
  if(t==='table')renderTable();
  closeMenu();

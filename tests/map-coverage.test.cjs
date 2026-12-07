@@ -132,21 +132,38 @@ test('Kart draws disconnected parts together while retaining hit targets, style 
   assert.deepEqual(clicks,[[a.key,1],[a.key,2],[b.key,3]]);
 `));
 
-test('Fremdrift preserves separate input paths and misses stay gaps, including the hit area', () => run(`
+test('Fremdrift keeps separate paths inside one canvas hit target, preserves bounds and selections when panning', () => run(`
   const parts=[[[7.200,62.70],[7.203,62.70]],[[7.204,62.70],[7.207,62.70]]];
-  const bounds=[],calls=[],clicks=[];
-  const group={},key='Fv1_S1D1';
-  globalThis.L={polyline(points,options){return{points,options,addTo(target){assert.equal(target,group);calls.push(this);return this},on(_,fn){this.click=fn}}},
+  const bounds=[],calls=[],clicks=[],removed=[];
+  const group={removeLayer(layer){removed.push(layer)}},key='Fv1_S1D1',away='Fv2_S1D1';
+  const view={getWest:()=>west,getSouth:()=>62,getEast:()=>west+1,getNorth:()=>63,pad(){return this}};
+  let west=7;
+  activeTabId=()=>'progress';progressMap={getBounds:()=>view,getZoom:()=>14};
+  progressLayerGroup=group;
+  globalThis.L={polyline(points,options){return {points,options,addTo(target){assert.equal(target,group);calls.push(this);return this},on(_,fn){this.click=fn},bringToFront(){}}},
     DomEvent:{stopPropagation(){}}};
   handleProgressRoadClick=(...args)=>clicks.push(args);
-  drawProgressGeometry(group,parts,'#ef5350',3,.55,bounds,{interactiveKey:key,popup:'missing'});
-  assert.equal(calls.length,2);
-  const expected=[[[62.70,7.200],[62.70,7.203]],[[62.70,7.204],[62.70,7.207]]];
-  assert.deepEqual(calls.map(l=>l.points),[expected,expected]);
-  assert.deepEqual(calls.map(l=>l.options.color),['#ef5350','transparent']);
-  for(const layer of calls)layer.click({latlng:'point'});
-  assert.deepEqual(clicks,[[key,'point','missing'],[key,'point','missing']]);
+  collectProgressGeometry(parts,'#ef5350',3,.55,bounds,{interactiveKey:key,popup:'missing'});
   assert.deepEqual(bounds,[[62.70,7.200],[62.70,7.207]]);
+  collectProgressGeometry([[[9,62.5],[9.1,62.5]]],'#43a047',6,1,bounds,{interactiveKey:away,status:'done'});
+  paintProgressViewport();
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].points,[[[62.70,7.200],[62.70,7.203]],[[62.70,7.204],[62.70,7.207]]]);
+  assert.deepEqual([calls[0].options.color,calls[0].options.interactive],['#ef5350',true]);
+  calls[0].click({latlng:'point'});assert.deepEqual(clicks,[[key,'point','missing']]);
+  _progressSelectedKeys.add(away);west=9;
+  paintProgressViewport();
+  assert.equal(calls.length,2);assert.equal(removed[0],calls[0]);
+  assert.equal(calls[1].options.color,'#00acc1');assert.ok(_progressLayersByKey.has(key));
+  assert.deepEqual(bounds,[[62.5,7.200],[62.7,9.1]]);
+`));
+
+test('Fremdrift display sampling keeps endpoints of each path and restores fine detail at closer zoom',()=>run(`
+ const line=[[7,62],[7.000005,62.00001],[7.00001,62],[7.000015,62.00001]];
+ const original=JSON.stringify(line);
+ assert.deepEqual(progressZoomLines([line],5,62.00001,62),[[[62,7],[62.00001,7.000015]]]);
+ assert.deepEqual(progressZoomLines([line],19,62.00001,62),[line.map(([lon,lat])=>[lat,lon])]);
+ assert.equal(JSON.stringify(line),original);
 `));
 
 test('GPS chains consist of source edges, retain reverse digitization and stop at forks, breaks and small gaps', () => run(`
@@ -215,7 +232,7 @@ test('Progress keeps unsnappable track evidence without coloring the whole road;
   updateProgressSelectionUI=()=>{};
   keyPassesCategoryFilter=()=>true;keyHasTimeInRange=()=>true;keyPassesProgressFylke=()=>true;
   let calls=0;
-  drawProgressGeometry=()=>{calls++};
+  collectProgressGeometry=()=>{calls++};
   routeLog[key]={fwd:[{ts:1,lat:63,lon:7.22},{ts:2001,lat:63,lon:7.221}],rev:[]};
   const original=JSON.stringify(routeLog);
   updateProgressMap({fit:false,force:true});
@@ -243,16 +260,24 @@ test('Archived source geometry only displays earlier stored coordinates under th
   assert.deepEqual(history,[first,second]);
   assert.equal(getRoadStatus(split),'none');
   assert.deepEqual(getCoverageDrawPlans(split),[]);
-  const points=[];
-  progressMap={}; progressLayerGroup={clearLayers(){}};
+  const pixels=[];
+  const ctx={setTransform(){},clearRect(){},beginPath(){},arc(x,y){pixels.push([x,y])},fill(){}};
+  const canvas={style:{},getContext:()=>ctx};
+  const view={getWest:()=>7,getEast:()=>7.3,getSouth:()=>62.5,getNorth:()=>62.8,pad(){return this}};
+  const scale=256*2**15;
+  const origin={x:Math.floor((7.2+180)/360*scale),y:Math.floor((.5-Math.log(Math.tan(Math.PI/4+south*Math.PI/360))/(2*Math.PI))*scale)-20};
+  progressMap={getBounds:()=>view,getZoom:()=>15,getPane:()=>({}),getSize:()=>({x:400,y:400}),
+    getPixelBounds:()=>({min:origin}),containerPointToLayerPoint:()=>[0,0],options:{crs:{scale:()=>scale}}};
+  activeTabId=()=>'progress';progressLayerGroup={clearLayers(){}};
   const ui={innerHTML:'',extras:[],insertAdjacentHTML(_,html){this.extras.push(html)}};
   document.getElementById=()=>ui;
   updateProgressSelectionUI=()=>{};
   keyPassesCategoryFilter=()=>true;keyHasTimeInRange=()=>true;keyPassesProgressFylke=()=>true;
-  globalThis.L={circleMarker(at,opts){assert.equal(opts.interactive,false);return{addTo(){points.push(at)}}},
-    polyline(){throw Error('Archived points must not create a polyline')}};
+  globalThis.L={DomUtil:{create:()=>canvas,setPosition(){}},polyline(){throw Error('Archived points must not create a polyline')}};
   updateProgressMap({fit:false,force:true});
-  assert.deepEqual(points,[[first.lat,first.lon],[second.lat,second.lon]]);
+  const pixel=p=>[Math.round((p.lon+180)/360*scale-origin.x),Math.round((.5-Math.log(Math.tan(Math.PI/4+p.lat*Math.PI/360))/(2*Math.PI))*scale-origin.y)];
+  assert.deepEqual(pixels,[pixel(first),pixel(second)]);
+  assert.equal(canvas.style.pointerEvents,'none');
   assert.ok(ui.extras.some(label=>label.includes('2 lagrede GPS-punkt')));
   assert.equal(before,JSON.stringify(routeLog));
 `));
