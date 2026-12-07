@@ -142,7 +142,7 @@ async function countyApi(req,db,url,role='driver'){
 let keys,expires=0;
 const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
 async function requestRole(req,env){
- const {ACCESS_ISSUER:issuer,ACCESS_AUDIENCE:audience,DRIVER_EMAIL:driver,READER_EMAIL:reader}=env;
+ const {ACCESS_ISSUER:issuer,ACCESS_AUDIENCE:audience,DRIVER_EMAIL:driver}=env;
  if(!issuer||!audience||!driver)return null;
  try{
   const token=req.headers.get('Cf-Access-Jwt-Assertion')||'';
@@ -152,7 +152,9 @@ async function requestRole(req,env){
   if(h.alg!=='RS256'||p.iss!==issuer||!Array.isArray(p.aud)||!p.aud.includes(audience)||!(p.exp>now)||p.nbf>now)return null;
   const email=typeof p.email==='string'&&p.email.trim().toLowerCase();
   if(!email)return null;
-  const role=email===reader?.trim().toLowerCase()?'reader':email===driver.trim().toLowerCase()?'driver':null;
+  const readers=env.READER_EMAILS??[env.READER_EMAIL];
+  const isReader=Array.isArray(readers)&&readers.some(address=>typeof address==='string'&&address.trim().toLowerCase()===email);
+  const role=isReader?'reader':email===driver.trim().toLowerCase()?'driver':null;
   if(!role)return null;
   if(!keys||expires<Date.now()){
    const res=await fetch(issuer+'/cdn-cgi/access/certs');

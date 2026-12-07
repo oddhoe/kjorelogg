@@ -127,7 +127,7 @@ test('reject size, invalid part, missing origin and excess payload; discard expi
   assert.deepEqual(Buffer.from(await (await req('')).arrayBuffer()),zip);
 });
 
-test('verified reader sees only the reader page and committed records, and cannot change the database', async t => {
+test('each verified reader sees only the reader page and committed records, and cannot change the database', async t => {
   const {default: workerHandler} = await import('../cloudflare/mr/worker.mjs');
   const {db, start, part, finish} = app();
   const env = {
@@ -142,7 +142,7 @@ test('verified reader sees only the reader page and committed records, and canno
     const data = encode({alg:'RS256',kid}) + '.' + encode(payload);
     return data + '.' + crypto.sign('sha256', Buffer.from(data), keys.privateKey).toString('base64url');
   }
-  const reader = assertion('READER@example.test'), driver = assertion(env.DRIVER_EMAIL);
+  const reader = assertion('READER@example.test'), secondReader = assertion('second@example.test'), driver = assertion(env.DRIVER_EMAIL);
   const source = 'https://raw.githubusercontent.com/oddhoe/kjorelogg/pinned/docs/';
   t.mock.method(globalThis, 'fetch', async url => {
     if (url === env.ACCESS_ISSUER + '/cdn-cgi/access/certs')
@@ -158,13 +158,19 @@ test('verified reader sees only the reader page and committed records, and canno
     return workerHandler.fetch(new Request(origin + pathname,{method,headers,body:other.body}),env);
   }
 
-  for (const pathname of ['/','/index.html']) {
-    const res = await visit(reader,pathname);
-    assert.equal(res.status,200);
-    assert.equal(res.headers.get('Cache-Control'),'no-store');
-    assert.equal(await res.text(),'<h1>lesevisning</h1>');
+  assert.equal((await visit(reader,'/')).status,200,'legacy single reader');
+  assert.equal((await visit(secondReader,'/')).status,403);
+  env.READER_EMAILS = ['reader@example.test',' Second@Example.Test '];
+  delete env.READER_EMAIL;
+  for (const token of [reader,secondReader]) {
+    for (const pathname of ['/','/index.html']) {
+      const res = await visit(token,pathname);
+      assert.equal(res.status,200);
+      assert.equal(res.headers.get('Cache-Control'),'no-store');
+      assert.equal(await res.text(),'<h1>lesevisning</h1>');
+    }
+    assert.equal((await visit(token,'/mr-county-view.js')).status,200);
   }
-  assert.equal((await visit(reader,'/mr-county-view.js')).status,200);
   assert.match(await (await visit(driver,'/')).text(),/Lagre fylkeslogg i MR/);
   assert.equal((await visit(reader,'/api/logg?parts=1')).status,204);
   assert.equal(db.sql.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
@@ -172,25 +178,31 @@ test('verified reader sees only the reader page and committed records, and canno
   const gzip = gzipSync('delt MR-logg');
   const write = await visit(driver,'/api/logg','POST',{headers:{'X-Base-Version':'0'},body:gzip});
   assert.equal(write.status,200);
-  assert.deepEqual(Buffer.from(await (await visit(reader,'/api/logg?parts=1')).arrayBuffer()),gzip);
+  for (const token of [reader,secondReader])
+    assert.deepEqual(Buffer.from(await (await visit(token,'/api/logg?parts=1')).arrayBuffer()),gzip);
   const upload = await start(1,gzip.length);
   assert.equal((await part(upload.id,0,gzip)).status,204);
   const base = '/api/logg/upload/' + upload.id;
-  assert.equal((await visit(reader,base+'/0')).status,404);
+  for (const token of [reader,secondReader])
+    assert.equal((await visit(token,base+'/0')).status,404);
   assert.equal((await finish(upload.id)).status,200);
-  const manifest = await visit(reader,'/api/logg?parts=1');
-  assert.equal(manifest.headers.get('X-Version'),'2');
-  assert.equal((await manifest.json()).id,upload.id);
-  assert.equal(await (await visit(reader,base+'/0')).text(),gzip.toString('base64'));
+  for (const token of [reader,secondReader]) {
+    const manifest = await visit(token,'/api/logg?parts=1');
+    assert.equal(manifest.headers.get('X-Version'),'2');
+    assert.equal((await manifest.json()).id,upload.id);
+    assert.equal(await (await visit(token,base+'/0')).text(),gzip.toString('base64'));
+  }
 
   // Denials must happen before a D1 statement is prepared; query-only readers never run schema initialization.
   env.DB = {prepare(){assert.fail('Unexpected database access')},batch(){assert.fail('Unexpected database access')}};
-  for (const [method,pathname] of [['POST','/api/logg'],['POST','/api/logg/upload'],['PUT',base+'/0'],['POST',base+'/complete'],['DELETE','/api/logg'],['POST','/']])
-    assert.equal((await visit(reader,pathname,method)).status,403,method+' '+pathname);
-  for (const pathname of ['/api/logg/upload',base+'/complete','/api/logg/unknown','/vendor/asset.js','/nsm-zones.geojson'])
-    assert.equal((await visit(reader,pathname)).status,404,pathname);
-  const badAudience = assertion(env.READER_EMAIL,{aud:['other']});
-  const expired = assertion(env.READER_EMAIL,{exp:0});
+  for (const token of [reader,secondReader]) {
+    for (const [method,pathname] of [['POST','/api/logg'],['POST','/api/logg/upload'],['PUT',base+'/0'],['POST',base+'/complete'],['DELETE','/api/logg'],['POST','/']])
+      assert.equal((await visit(token,pathname,method)).status,403,method+' '+pathname);
+    for (const pathname of ['/api/logg/upload',base+'/complete','/api/logg/unknown','/vendor/asset.js','/nsm-zones.geojson'])
+      assert.equal((await visit(token,pathname)).status,404,pathname);
+  }
+  const badAudience = assertion(env.READER_EMAILS[0],{aud:['other']});
+  const expired = assertion(env.READER_EMAILS[0],{exp:0});
   for (const token of [null,assertion('another@example.test'),badAudience,expired,'invalid'])
     assert.equal((await visit(token,'/api/logg')).status,403);
   assert.equal(db.sql.prepare('SELECT MAX(version) AS n FROM county_log').get().n,2);
