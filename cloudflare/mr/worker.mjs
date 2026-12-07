@@ -151,11 +151,11 @@ async function requestRole(req,env){
   const h=unpack(header),p=unpack(payload),now=Date.now()/1000;
   if(h.alg!=='RS256'||p.iss!==issuer||!Array.isArray(p.aud)||!p.aud.includes(audience)||!(p.exp>now)||p.nbf>now)return null;
   const email=typeof p.email==='string'&&p.email.trim().toLowerCase();
-  if(!email)return null;
+  if(!email||p.type!=='app'||typeof p.sub!=='string'||!p.sub.trim()||'common_name' in p)return null;
   const readers=env.READER_EMAILS??[env.READER_EMAIL];
   const isReader=Array.isArray(readers)&&readers.some(address=>typeof address==='string'&&address.trim().toLowerCase()===email);
-  const role=isReader?'reader':email===driver.trim().toLowerCase()?'driver':null;
-  if(!role)return null;
+  // MR Access admits readers. Only the configured driver may write.
+  const role=!isReader&&email===driver.trim().toLowerCase()?'driver':'reader';
   if(!keys||expires<Date.now()){
    const res=await fetch(issuer+'/cdn-cgi/access/certs');
    if(!res.ok)return null;
