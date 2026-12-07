@@ -46,7 +46,8 @@ export function createReaderMap(container, {onSelect = () => {}, onStatus = () =
     const noop = () => {};
     return {setRows: noop, fit: noop, select: noop, resize: noop, destroy: noop};
   }
-  const map = L.map(container, {center: [62.7, 7.35], zoom: 7, maxZoom: 19,
+  const pilot = globalThis.KJORELOGG_PILOT;
+  const map = L.map(container, {center: pilot?.center || [62.7, 7.35], zoom: pilot ? 5 : 7, maxZoom: 19,
     preferCanvas: true, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false});
   const renderer = L.canvas({padding: .15, tolerance: 7});
   const layers = L.layerGroup().addTo(map);

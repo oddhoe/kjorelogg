@@ -62,7 +62,9 @@ export function openCountyView(snapshot, version, localSaveFailed) {
   <input type="search" aria-label="Søk etter veg eller kommentar" placeholder="Søk etter veg eller kommentar">
   <p data-count role="status"></p><ol></ol>
   <nav aria-label="Bla i fylkesloggen"><button type="button" data-prev>Forrige</button><button type="button" data-next>Neste</button></nav>`;
-  dialog.querySelector('[data-source]').textContent = 'Lagret fylkeslogg fra MR, versjon ' + version + '.';
+  const county = globalThis.KJORELOGG_PILOT?.name || 'MR';
+  if (globalThis.KJORELOGG_PILOT) dialog.querySelector('h2').textContent = 'Fylkeslogg · ' + county + ' · lesevisning';
+  dialog.querySelector('[data-source]').textContent = 'Lagret fylkeslogg fra ' + county + ', versjon ' + version + '.';
   if (localSaveFailed) {
     const warning = dialog.querySelector('[data-storage]');
     warning.hidden = false;

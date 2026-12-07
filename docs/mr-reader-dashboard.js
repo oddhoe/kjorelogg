@@ -30,7 +30,7 @@ export function connectCountySource(button, status, showSnapshot) {
       if (response.status === 204) {
         status.textContent = savedVersion
           ? 'Det finnes ingen lagring på serveren. Viser tidligere hentet versjon ' + savedVersion + '.'
-          : 'Det er ennå ingen lagret fylkeslogg for Møre og Romsdal.';
+          : 'Det er ennå ingen lagret fylkeslogg for ' + (globalThis.KJORELOGG_PILOT?.name || 'Møre og Romsdal') + '.';
         return;
       }
       if (!response.ok) throw new Error('Cloudflare svarte med HTTP ' + response.status + '.');
@@ -57,6 +57,11 @@ export function connectCountySource(button, status, showSnapshot) {
 }
 
 export function startReader() {
+  if (globalThis.KJORELOGG_PILOT) {
+    const county = globalThis.KJORELOGG_PILOT.name;
+    document.title = 'Fylkeslogg · ' + county + ' · Lesetilgang';
+    document.querySelector('h1').textContent = 'Kjørelogg · ' + county;
+  }
   const byId = id => document.getElementById(id);
   const overview = byId('overview'), list = byId('road-list'), detail = byId('road-detail');
   const search = byId('search'), filter = byId('status-filter');

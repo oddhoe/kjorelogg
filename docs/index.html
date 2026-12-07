@@ -119,7 +119,8 @@ const DEFAULT_CATEGORY_FILTER={E:false,EGSV:false,R:false,RGSV:false,F:true,FGSV
 // v2.0.32: settings.includeSideanlegg default = false. NVDB-segmenter med detaljnivå=Sideanlegg
 // (rasteplasser, P-plasser, bensinstasjoner, snuplasser) filtreres ut fra vegnettet, slik at de
 // ikke dukker opp som målbare strekninger. Kan slås PÅ via meny hvis behov.
-let settings={dataSaver:false,backgroundGps:true,includeSideanlegg:false,includeRamper:false,categoryFilter:{...DEFAULT_CATEGORY_FILTER},kvgsvLangsKat:'',progressShowMissing:false,progressShowDone:true,progressShowOneway:true,progressShowSkipped:false,progressShowAsphalt:true,countyCacheReminder:{}};
+const countyPilot=globalThis.KJORELOGG_PILOT;
+let settings={...(countyPilot?{manualRoadCounty:countyPilot.id,progressFylke:countyPilot.id}:{}),dataSaver:false,backgroundGps:true,includeSideanlegg:false,includeRamper:false,categoryFilter:{...DEFAULT_CATEGORY_FILTER},kvgsvLangsKat:'',progressShowMissing:false,progressShowDone:true,progressShowOneway:true,progressShowSkipped:false,progressShowAsphalt:true,countyCacheReminder:{}};
 let _progressSelectMode=false,_progressEditBusy=false,_progressPopupContext=null;
 const _progressSelectedKeys=new Set(),_progressLayersByKey=new Map();
 let roads=[],skipKeys=new Set(),deletedGeomKeys=new Set(),drivenKeys=new Set(),oneWayKeys=new Set(),directionState={},selectedTableKeys=new Set(),visitLog={},geomCache={},routeLog={},roadComments={},manualMarker=null;
@@ -588,7 +589,7 @@ function loadSettings(){
   if(raw){
    const d=JSON.parse(raw);
    if(typeof d?.dataSaver==='boolean')settings.dataSaver=d.dataSaver;
-   if(FYLKER.some(f=>f.id===d.manualRoadCounty))settings.manualRoadCounty=d.manualRoadCounty;
+   if(d.manualRoadCounty===''||FYLKER.some(f=>f.id===d.manualRoadCounty))settings.manualRoadCounty=d.manualRoadCounty;
    if(typeof d?.offlineMode==='boolean')offlineMode=settings.offlineMode=d.offlineMode;
    if(typeof d?.backgroundGps==='boolean')settings.backgroundGps=d.backgroundGps;
    if(typeof d?.includeSideanlegg==='boolean')settings.includeSideanlegg=d.includeSideanlegg;
@@ -3992,7 +3993,7 @@ function getActiveFylkeName(){
 }
 function updateHeaderTitle(){
  const label=document.getElementById('hdr-label'),title=document.getElementById('hdr-title'),fylkeName=getActiveFylkeName();
- if(label)label.textContent=`Vegmåling · ${APP_VERSION}`;
+ if(label)label.textContent=`Vegmåling · ${APP_VERSION}`+(countyPilot?' · '+countyPilot.name:'');
  if(title)title.textContent=fylkeName?`Kjørelogg · ${fylkeName}`:'Kjørelogg';
 }
 function getFilteredTableRows(){const sort=document.getElementById('table-sort').value;let arr=activeFilteredRoads().slice();arr.sort((a,b)=>{if(sort==='veg-asc')return a.veg.localeCompare(b.veg,'no');if(sort==='veg-desc')return b.veg.localeCompare(a.veg,'no');if(sort==='len-asc')return roadRenderLen(a)-roadRenderLen(b);if(sort==='len-desc')return roadRenderLen(b)-roadRenderLen(a);if(sort==='dist-asc')return(a.minDist??1e9)-(b.minDist??1e9);if(sort==='dist-desc')return(b.minDist??-1)-(a.minDist??-1);return 0});return arr}
@@ -4507,7 +4508,7 @@ function initMap(){
  try{
   setMapError('map-container','');
   const p=currentProfile(),baseLayers=createBaseLayers(p.mapMaxZoom);
-   map=L.map('map-container',{center:gps.lastPos||[62.7,7.2],zoom:gps.lastPos?13:10,zoomControl:true,preferCanvas:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,inertia:false});
+   map=L.map('map-container',{center:gps.lastPos||countyPilot?.center||[62.7,7.2],zoom:gps.lastPos?13:countyPilot?5:10,zoomControl:true,preferCanvas:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,inertia:false});
    configureMapBackground(map,baseLayers);
    _svgRenderer=L.canvas({padding:.2,tolerance:8});roadLayerGroup=L.layerGroup().addTo(map);
    map.on('moveend zoomend',()=>scheduleMapOverlayRender(120));
@@ -4605,7 +4606,7 @@ function initProgressMap(){
  try{
   setMapError('progress-map-container','');
   const baseLayers=createBaseLayers(16);
-  progressMap=L.map('progress-map-container',{center:gps.lastPos||[62.7,7.2],zoom:gps.lastPos?10:5,zoomControl:true,preferCanvas:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,inertia:false});
+  progressMap=L.map('progress-map-container',{center:gps.lastPos||countyPilot?.center||[62.7,7.2],zoom:gps.lastPos?10:5,zoomControl:true,preferCanvas:true,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,inertia:false});
   _progressRenderer=L.canvas({padding:.2,tolerance:16});
   progressMap.on('moveend',scheduleProgressViewport);
   progressLayerGroup=L.layerGroup().addTo(progressMap);
@@ -5754,7 +5755,7 @@ async function updateOfflineCacheInfo(){
  updateOfflineDialogLabels();
  const info=document.getElementById('dl-cache-info'),btn=document.getElementById('btn-offline');
  if(!HAS_INDEXED_DB){if(info)info.textContent='IndexedDB er ikke tilgjengelig';if(btn)btn.textContent='💾 Offline utilgj.';return}
- const f=document.getElementById('dl-fylke')?.value||document.getElementById('fylke')?.value||'15';
+ const f=document.getElementById('dl-fylke')?.value||document.getElementById('fylke')?.value||countyPilot?.id||'15';
  const name=fylkeName(f)||`Fylke ${f}`,filter=activeCategoryText();
  const [count,meta]=await Promise.all([countTilesByFylke(f),getCountyCacheMeta(f)]);
  if(request!==_countyInfoRequest)return;
@@ -6772,6 +6773,10 @@ for(const event of ['click','change','input'])document.addEventListener(event,e=
 /* ───────────────────── START ───────────────────── */
 async function bootApp(){
  loadSettings();
+ if(countyPilot){
+  document.title='Kjørelogg · '+countyPilot.name;
+  document.getElementById('dl-fylke').value=countyPilot.id;
+ }
  const countySelect=document.getElementById('fylke');
  countySelect.value=settings.manualRoadCounty||'';
  countySelect.dataset.manual=countySelect.value?'1':'';

@@ -127,6 +127,18 @@ test('reject size, invalid part, missing origin and excess payload; discard expi
   assert.deepEqual(Buffer.from(await (await req('')).arrayBuffer()),zip);
 });
 
+function testIdentityProvider() {
+  const keys = crypto.generateKeyPairSync('rsa', {modulusLength:2048});
+  const kid = 'test-county';
+  function sign(env, email, overrides = {}) {
+    const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const payload = {iss:env.ACCESS_ISSUER, aud:[env.ACCESS_AUDIENCE], exp:Math.floor(Date.now()/1000)+300, email, ...overrides};
+    const data = encode({alg:'RS256',kid}) + '.' + encode(payload);
+    return data + '.' + crypto.sign('sha256', Buffer.from(data), keys.privateKey).toString('base64url');
+  }
+  return {sign, certs: {keys:[{...keys.publicKey.export({format:'jwk'}),kid}]}};
+}
+
 test('each verified reader sees only the reader page and committed records, and cannot change the database', async t => {
   const {default: workerHandler} = await import('../cloudflare/mr/worker.mjs');
   const {db, start, part, finish} = app();
@@ -134,21 +146,15 @@ test('each verified reader sees only the reader page and committed records, and 
     PILOT_HOST: 'county.example', ACCESS_ISSUER: 'https://access.example', ACCESS_AUDIENCE: 'mr',
     DRIVER_EMAIL: 'driver@example.test', READER_EMAIL: 'reader@example.test', APP_REVISION: 'pinned', DB: db
   };
-  const keys = crypto.generateKeyPairSync('rsa', {modulusLength:2048});
-  const kid = 'test-county';
-  function assertion(email, overrides = {}) {
-    const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
-    const payload = {iss:env.ACCESS_ISSUER, aud:[env.ACCESS_AUDIENCE], exp:Math.floor(Date.now()/1000)+300, email, ...overrides};
-    const data = encode({alg:'RS256',kid}) + '.' + encode(payload);
-    return data + '.' + crypto.sign('sha256', Buffer.from(data), keys.privateKey).toString('base64url');
-  }
+  const identity = testIdentityProvider();
+  const assertion = (email, overrides) => identity.sign(env,email,overrides);
   const reader = assertion('READER@example.test'), secondReader = assertion('second@example.test'), driver = assertion(env.DRIVER_EMAIL);
   const source = 'https://raw.githubusercontent.com/oddhoe/kjorelogg/pinned/docs/';
   const viewerAssets = ['mr-county-view.js','mr-reader-dashboard.js','mr-reader-data.js','mr-reader-map.js','mr-reader-asphalt.js','vendor/leaflet.js','vendor/leaflet.css'];
   const docs = path.join(__dirname,'../docs');
   t.mock.method(globalThis, 'fetch', async url => {
     if (url === env.ACCESS_ISSUER + '/cdn-cgi/access/certs')
-      return Response.json({keys:[{...keys.publicKey.export({format:'jwk'}),kid}]});
+      return Response.json(identity.certs);
     const file = url.startsWith(source) && url.slice(source.length);
     if (['mr-reader.html','index.html',...viewerAssets].includes(file)) return new Response(fs.readFileSync(path.join(docs,file)));
     throw new Error('Unexpected outbound request to '+url);
@@ -212,4 +218,77 @@ test('each verified reader sees only the reader page and committed records, and 
   for (const token of [null,assertion('another@example.test'),badAudience,expired,'invalid'])
     assert.equal((await visit(token,'/api/logg')).status,403);
   assert.equal(db.sql.prepare('SELECT MAX(version) AS n FROM county_log').get().n,2);
+});
+
+test('two Nordland drivers save the same versioned county log while the MR pilot remains isolated', async t => {
+  const {default: handler} = await import('../cloudflare/mr/worker.mjs?county-isolation');
+  const identity = testIdentityProvider();
+  const issuer = 'https://access.example';
+  const nord = {PILOT_HOST:'nord.example', COUNTY_ID:'18', ACCESS_AUDIENCE:'nord-pilot', ACCESS_ISSUER:issuer,
+    DRIVER_EMAILS:['one@example.test','TWO@example.test'], DB:sqliteBinding()};
+  const mr = {PILOT_HOST:'mr.example', ACCESS_AUDIENCE:'mr-pilot', ACCESS_ISSUER:issuer,
+    DRIVER_EMAIL:'other@example.test', DB:sqliteBinding()};
+  t.mock.method(globalThis,'fetch',async url => {
+    assert.equal(url,issuer + '/cdn-cgi/access/certs');
+    return Response.json(identity.certs);
+  });
+  const first = identity.sign(nord,'one@example.test'), second = identity.sign(nord,'two@example.test');
+  const solo = identity.sign(mr,mr.DRIVER_EMAIL);
+  async function request(county, token, method = 'GET', path = '', headers = {}, body) {
+    const site = 'https://' + county.PILOT_HOST;
+    return handler.fetch(new Request(site + '/api/logg' + path, {method,
+      headers:{Origin:site,'Cf-Access-Jwt-Assertion':token,...headers},body}), county);
+  }
+  async function stage(token, content, base) {
+    const zip = gzipSync(content);
+    const start = await request(nord,token,'POST','/upload',{'X-Base-Version':String(base),'X-Compressed-Bytes':String(zip.length)});
+    assert.equal(start.status,201);
+    const {id} = await start.json();
+    const staged = await request(nord,token,'PUT','/upload/'+id+'/0',{},zip.toString('base64'));
+    assert.equal(staged.status,204);
+    return '/upload/'+id+'/complete';
+  }
+  async function read(county, token) {
+    const response = await request(county,token);
+    assert.equal(response.status,200);
+    return {version:response.headers.get('X-Version'),body:gunzipSync(Buffer.from(await response.arrayBuffer())).toString()};
+  }
+
+  const mrRecord = gzipSync('MR original');
+  assert.equal((await request(mr,solo,'POST','',{'X-Base-Version':'0'},mrRecord)).status,200);
+  assert.equal((await request(nord,first)).status,204);
+  assert.equal((await request(nord,second)).status,204);
+  const inputs = [{token:first,content:'Nordland from first driver'},{token:second,content:'Nordland from second driver'}];
+  const uploads = await Promise.all(inputs.map(({token,content})=>stage(token,content,0)));
+  const commits = await Promise.all(inputs.map(({token},i)=>request(nord,token,'POST',uploads[i])));
+  assert.deepEqual(commits.map(r=>r.status).sort(),[200,409]);
+  const winner = commits.findIndex(r=>r.status===200), other = inputs[1-winner];
+  for (const token of [first,second]) {
+    assert.deepEqual(await read(nord,token),{version:'1',body:inputs[winner].content});
+  }
+  const followup = await stage(other.token,'Nordland updated from shared version 1',1);
+  assert.deepEqual(await (await request(nord,other.token,'POST',followup)).json(),{version:2});
+  assert.deepEqual(await read(nord,inputs[winner].token),{version:'2',body:'Nordland updated from shared version 1'});
+  assert.deepEqual(await read(mr,solo),{version:'1',body:'MR original'});
+
+  const original = await request(nord,inputs[winner].token,'GET','?version=1');
+  assert.equal(original.headers.get('X-Version'),'1');
+  assert.equal(gunzipSync(Buffer.from(await original.arrayBuffer())).toString(),inputs[winner].content);
+  const manifest = await request(nord,other.token,'GET','?parts=1&version=1');
+  assert.equal(manifest.headers.get('X-Version'),'1');
+  assert.equal((await manifest.json()).id,uploads[winner].split('/')[2]);
+  assert.equal((await request(nord,first,'GET','?version=3')).status,404);
+  for (const suffix of ['?version=0','?version=-1','?version=1&version=2'])
+    assert.equal((await request(nord,second,'GET',suffix)).status,400);
+  assert.equal((await request(mr,solo,'GET','?version=1')).status,403);
+
+  for (const token of [first,second]) assert.equal((await request(mr,token)).status,403);
+  assert.equal((await request(nord,solo)).status,403);
+  assert.equal((await request(nord,identity.sign(nord,mr.DRIVER_EMAIL))).status,403);
+  assert.equal((await request(mr,identity.sign(mr,nord.DRIVER_EMAILS[0]))).status,403);
+  assert.equal((await request({...nord,DRIVER_EMAILS:[],DRIVER_EMAIL:nord.DRIVER_EMAILS[0]},first)).status,403);
+  const readOnlyFirst = {...nord,READER_EMAILS:[nord.DRIVER_EMAILS[0]]};
+  assert.equal((await request(readOnlyFirst,first,'GET','?version=1')).status,403);
+  assert.equal((await request(readOnlyFirst,first,'POST','',{'X-Base-Version':'2'},mrRecord)).status,403);
+  assert.deepEqual(await read(readOnlyFirst,first),{version:'2',body:'Nordland updated from shared version 1'});
 });
