@@ -367,6 +367,33 @@ test('NSM replacing corrupt cached data clears its storage warning after a succe
   assert.equal(subject.status(result).level, 'info');
 });
 
+test('NSM retries a failed initial read and clears the warning only after verifying the saved copy', async () => {
+  const subject = app();
+  const normalRead = subject.state.read;
+  subject.state.read = async key => {
+    subject.state.read = normalRead;
+    throw new Error('First transaction interrupted');
+  };
+  const result = await subject.load();
+  assert.equal(result.storageWarning, false);
+  assert.deepEqual(subject.cache.get(CACHE_KEY).data, zones());
+});
+
+test('NSM avoids rewriting a verified identical copy, but persists changes even with identical dates', async () => {
+  const cached = cacheRecord();
+  const subject = app({cached});
+  const same = await subject.load();
+  assert.equal(same.savedAt, cached.savedAt);
+  assert.equal(same.storageWarning, false);
+  assert.equal(subject.writes.length, 0);
+  const revised = zones();
+  revised.features[0].properties.navn = 'Oppdatert';
+  subject.state.fetch = async () => response(revised);
+  await subject.load({force:true});
+  assert.equal(subject.writes.length, 1);
+  assert.deepEqual(subject.cache.get(CACHE_KEY).data, revised);
+});
+
 test('NSM invalid cache metadata cannot supply a fallback when the file is unavailable', async t => {
   for (const [name, cached] of [
     ['wrong schema', {...cacheRecord(), schema: 99}],
@@ -448,7 +475,8 @@ test('NSM blocked cache reads and writes are bounded and do not leave file loadi
   for (const kind of ['read', 'write']) await t.test(kind, async () => {
     const subject = app({[kind]: () => new Promise(() => {})});
     const pending = subject.load();
-    await subject.advance(1_501);
+    // Both the initial access and its verification have bounded timeouts.
+    await subject.advance(3_001);
     const result = await pending;
     assert.equal(result.origin, 'file');
     assert.ok(result.storageWarning);
@@ -458,6 +486,53 @@ test('NSM blocked cache reads and writes are bounded and do not leave file loadi
       assert.deepEqual(subject.cache.get(CACHE_KEY).data, zones(), 'a successful write must not conceal a blocked read');
     }
   });
+});
+
+test('NSM secondary storage keeps only public zone data and survives a new, offline session', async () => {
+  let stored;
+  const globals = {Response, caches:{
+    match: async (key, options) => {
+      assert.equal(key, './nsm-zones.geojson');
+      assert.equal(options.cacheName, 'kjorelogg-nsm-v1');
+      return stored ? new Response(stored) : undefined;
+    },
+    open: async name => {
+      assert.equal(name, 'kjorelogg-nsm-v1');
+      return {put: async (key, response) => {
+        assert.equal(key, './nsm-zones.geojson');
+        stored = await response.text();
+      }};
+    }
+  }};
+  const denied = async () => {throw new Error('Storage denied')};
+  const online = app({read:denied, write:denied, globals});
+  assert.equal((await online.load()).storageWarning, false);
+  assert.deepEqual(JSON.parse(stored).data, zones());
+  const older = zones({sourceCheckedAt:'2026-12-01', retrieved:'2026-12-01'});
+  const offline = app({cached:cacheRecord(older), online:false, globals});
+  const copy = await offline.load();
+  assert.deepEqual(clone(copy.data), zones());
+  assert.equal(copy.warning, 'offline');
+  assert.equal(copy.storageWarning, false);
+  assert.equal(offline.calls.length, 0);
+  const recovered = app({cached:cacheRecord(older), fetch:async()=>response(older), globals});
+  const newest = await recovered.load();
+  assert.deepEqual(clone(newest.data), zones());
+  assert.equal(newest.warning, 'older-file');
+});
+
+test('NSM denied secondary and primary storage keeps the warning and still draws the file', async () => {
+  const denied = async () => {throw new Error('Storage denied')};
+  const subject = app({noStorage:true, globals:{caches:{match:denied, open:denied}}});
+  const result = await subject.load();
+  assert.equal(result.origin, 'file');
+  assert.equal(result.storageWarning, true);
+});
+
+test('NSM invalid secondary data cannot supply an offline fallback', async () => {
+  const globals = {caches:{match:async () => new Response(JSON.stringify(cacheRecord(zones({features:[]}))))}};
+  const subject = app({noStorage:true,online:false,globals,fetch:async () => response(null,503)});
+  await assert.rejects(subject.load());
 });
 
 test('NSM reference cache is excluded from driving-progress backup without excluding user data', () => {
@@ -612,6 +687,21 @@ test('NSM uses one initially closed native details panel positioned over the map
   assert.match(style, /position\s*:\s*absolute/);
   assert.match(style, /\btop\s*:/);
   assert.match(style, /\bright\s*:/);
+});
+
+test('NSM keeps the map compact when only the offline copy fails and preserves higher priority warnings', async () => {
+  const subject = mapApp({write: async () => {throw new Error('Simulated quota exceeded');}});
+  await subject.add();
+  const elements = subject.elements;
+  assert.equal(elements.get('nsm-status').open, false);
+  assert.equal(elements.get('nsm-status-label').textContent, 'NSM · reservekopi usikker');
+  assert.match(elements.get('nsm-status-message').textContent, /uten nett/);
+  assert.equal(elements.get('nsm-retry').hidden, false);
+
+  const stale = zones({sourceCheckedAt: '2026-11-20T12:00:00Z', retrieved: '2026-11-20'});
+  const status = app().status({data: stale, origin: 'file', storageWarning: true});
+  assert.match(status.label, /utdaterte/);
+  assert.match(status.message, /reservekopien/);
 });
 
 test('NSM normal source limitations start compact and show full source context when the user opens the panel', async () => {

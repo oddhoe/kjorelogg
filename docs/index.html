@@ -3863,6 +3863,32 @@ function compareNsmData(a,b){
  const lt=(left.unknown?left.retrievedAt:left.checkedAt)??-Infinity,rt=(right.unknown?right.retrievedAt:right.checkedAt)??-Infinity;
  return lt===rt?0:lt>rt?1:-1;
 }
+function nsmCachedRecord(record){
+ if(!record)return null;
+ if(record.schema!==1||!Number.isFinite(record.savedAt)||record.savedAt<0||record.savedAt>Date.now()+5*60*1000)throw new Error('Ukjent NSM-cacheformat');
+ return {data:validateNsmZones(record.data),origin:'cache',savedAt:record.savedAt};
+}
+// Reservelageret inneholder bare den offentlige sonefilen og åpnes ved behov.
+const NSM_BROWSER_CACHE='kjorelogg-nsm-v1',NSM_BROWSER_FILE='./nsm-zones.geojson';
+async function readNsmBrowserCopy(){
+ try{
+  return await nsmWithTimeout((async()=>{
+   const response=await caches.match(NSM_BROWSER_FILE,{cacheName:NSM_BROWSER_CACHE});
+   return response?nsmCachedRecord(await response.json()):null;
+  })(),NSM_CACHE_TIMEOUT_MS);
+ }catch{return null}
+}
+async function saveNsmBrowserCopy(data,savedAt){
+ try{
+  await nsmWithTimeout((async()=>{
+   const cache=await caches.open(NSM_BROWSER_CACHE);
+   const response=new Response(JSON.stringify({schema:1,data,savedAt}),{headers:{'Content-Type':'application/json'}});
+   await cache.put(NSM_BROWSER_FILE,response);
+  })(),NSM_CACHE_TIMEOUT_MS);
+  const copy=await readNsmBrowserCopy();
+  return !!copy&&JSON.stringify(copy.data)===JSON.stringify(data);
+ }catch{return false}
+}
 function loadNsmZones({force=false}={}){
  if(nsmZonesRequest)return nsmZonesRequest;
  const offline=offlineMode||navigator.onLine===false;
@@ -3875,31 +3901,45 @@ function loadNsmZones({force=false}={}){
    try{
     const cached=await nsmWithTimeout(Promise.resolve().then(()=>idbGetAppData(NSM_CACHE_KEY)),NSM_CACHE_TIMEOUT_MS);
     readComplete=true;
-    if(!cached)return null;
-    if(cached.schema!==1||!Number.isFinite(cached.savedAt)||cached.savedAt<0||cached.savedAt>Date.now()+5*60*1000)throw new Error('Ukjent NSM-cacheformat');
-    validateNsmZones(cached.data);
-    return {data:cached.data,origin:'cache',savedAt:cached.savedAt};
+    return nsmCachedRecord(cached);
    }catch(error){storageWarning=true;cacheReadFailed=!readComplete;return null}
   };
   // IDB kan være blokkert. Nettforespørselen må ikke vente på at IDB åpner.
   const fileRequest=offline?null:fetchNsmZones();
-  const [cached,fileOutcome]=await Promise.all([readCache(),fileRequest?fileRequest.then(data=>({data}),error=>({error})):null]);
-  const candidates=[cached,nsmZonesMemory&&{...nsmZonesMemory,origin:'memory'}].filter(Boolean).sort((a,b)=>compareNsmData(b.data,a.data));
+  // En tidligere reservekopi kan være nyere enn både IndexedDB og en mellomlagret nettfil.
+  const [cached,browserCopy,fileOutcome]=await Promise.all([
+   readCache(),readNsmBrowserCopy(),
+   fileRequest?fileRequest.then(data=>({data}),error=>({error})):null
+  ]);
+  const candidates=[cached,browserCopy,nsmZonesMemory&&{...nsmZonesMemory,origin:'memory'}].filter(Boolean).sort((a,b)=>compareNsmData(b.data,a.data));
   const fallback=candidates[0];
   let outcome=fileOutcome;
   // I nativeappen kan den medfølgende filen leses selv uten nett.
   if(offline&&!fallback)outcome=await fetchNsmZones().then(data=>({data}),error=>({error}));
   let result;
   if(outcome?.data&&(!fallback||compareNsmData(outcome.data,fallback.data)>=0)){
-   const savedAt=Date.now();
-   if(HAS_INDEXED_DB){
+   // Dato alene skiller ikke to utgaver med korrigert geometri eller metadata.
+   const unchanged=cached&&JSON.stringify(cached.data)===JSON.stringify(outcome.data);
+   const savedAt=unchanged?cached.savedAt:Date.now();
+   if(HAS_INDEXED_DB&&!unchanged){
     try{
      const saved=await nsmWithTimeout(Promise.resolve().then(()=>idbSetAppData(NSM_CACHE_KEY,{schema:1,data:outcome.data,savedAt})),NSM_CACHE_TIMEOUT_MS);
-     storageWarning=cacheReadFailed||!saved;
+     storageWarning=!saved;
     }catch(error){storageWarning=true}
+    // En sen eller feilet operasjon kan ha blitt etterfulgt av en vellykket transaksjon.
+    // Opphev varselet bare når den forventede kopien faktisk kan leses tilbake.
+    if(cacheReadFailed||storageWarning){
+     const verified=await readCache();
+     storageWarning=!verified||JSON.stringify(verified.data)!==JSON.stringify(outcome.data);
+    }
+   }
+   if(storageWarning){
+    const hasCopy=browserCopy&&JSON.stringify(browserCopy.data)===JSON.stringify(outcome.data);
+    storageWarning=!(hasCopy||await saveNsmBrowserCopy(outcome.data,savedAt));
    }
    result={data:outcome.data,origin:'file',savedAt,warning:offline?'offline':null};
   }else if(fallback){
+   if(fallback===browserCopy)storageWarning=false;
    result={...fallback,warning:offline?'offline':outcome?.error?'load-failed':'older-file'};
   }else throw outcome?.error||new Error('Ingen gyldige NSM-sonedata er tilgjengelige');
   result={...result,storageWarning,loadedAt:Date.now()};
@@ -3926,7 +3966,11 @@ function getNsmStatus(result,{loading=false,error=null}={},now=Date.now()){
   messages.push(error?'Ny visning feilet.':result.warning==='older-file'?'Den tilgjengelige filen er eldre eller udaterbar.':result.warning==='offline'?'Frakoblet modus.':'Ny innlasting feilet.');
   if(error||result.warning==='load-failed')label='NSM · oppdatering feilet';
  }
- if(result.storageWarning){level='warning';label='NSM · lagring feilet';messages.push('Reservekopien kunne ikke leses eller lagres.')}
+ if(result.storageWarning){
+  if(level==='info')label='NSM · reservekopi usikker';
+  level='warning';
+  messages.push('Tilgang til sonene uten nett er usikker fordi den lokale reservekopien ikke kunne bekreftes.');
+ }
  if(loading)messages.push('Leser filen på nytt …');
  const details=[
   'Kopi hentet: '+nsmDisplayDate(f.retrievedAt)+'.',
