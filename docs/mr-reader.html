@@ -5,54 +5,131 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>MR-fylkeslogg · Lesetilgang</title>
+  <link rel="stylesheet" href="./vendor/leaflet.css">
   <style>
-    * { box-sizing: border-box }
-    body { margin: 0; background: #151820; color: #f5f7fb; font: 1rem/1.5 system-ui, sans-serif }
-    header.banner { padding: 1rem max(1rem, calc((100vw - 38rem) / 2)); background: #092968 }
-    header.banner p { margin: 0; color: #c5d8ff }
-    h1 { margin: .2rem 0 0; font-size: clamp(1.35rem, 5vw, 1.85rem); line-height: 1.25 }
-    main { max-width: 40rem; margin: auto; padding: 1rem }
-    #open-log { min-height: 44px; padding: .65rem 1rem; font: inherit; font-weight: 650; border: 0; border-radius: .6rem; background: #a6cbff; color: #09244c }
-    #open-log:disabled { opacity: .55 }
-    :focus-visible { outline: 3px solid #ffcb67; outline-offset: 2px }
+    :root { color-scheme:dark; --bg:#10151e; --surface:#1a222e; --border:#354255; --ink:#f3f6fa; --muted:#b6c5d8; --accent:#99c7ff }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--bg); color:var(--ink); font:1rem/1.45 system-ui,sans-serif }
+    [hidden] { display:none !important }
+    h1,h2,h3,p { margin:0 }
+    h1 { font-size:clamp(1.55rem,3vw,2.35rem); font-weight:730; line-height:1.16; letter-spacing:-.035em }
+    h2 { font-size:1.25rem; line-height:1.25 }
+    header.banner { background:#0c3266; color:#fff; border-bottom:1px solid #37577d }
+    .frame { width:min(100% - 2.5rem,85rem); margin-inline:auto }
+    header .frame { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding-block:1.25rem }
+    .eyebrow { font-size:.87rem; font-weight:600; color:#bcd8ff; margin-bottom:.24rem }
+    button,select,input { font:inherit }
+    button,select { cursor:pointer }
+    button,select,input { border:1px solid #55667c; border-radius:.5rem; background:#253244; color:var(--ink); min-height:44px; padding:.45rem .8rem }
+    button:hover:not(:disabled),select:hover { background:#314159 }
+    button:disabled { opacity:.45; cursor:default }
+    :focus-visible { outline:3px solid #ffce70; outline-offset:2px }
+    main { padding-block:1rem 2rem }
+    #status { color:var(--muted); margin:0 0 .85rem; font-size:.9rem; min-height:1.3em }
+    #status[data-error] { color:#ffbda9 }
+    .panel { background:var(--surface); border:1px solid var(--border); border-radius:.85rem; overflow:hidden }
+    .summary-panel { margin-bottom:1rem; padding:1rem 1.2rem }
+    .section-heading { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:.45rem 1rem }
+    .section-heading small,.hint,.feedback { color:var(--muted); font-size:.88rem }
+    .count { font-size:1.15rem; color:var(--ink); font-variant-numeric:tabular-nums }
+    #summary { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.65rem; margin-top:.85rem }
+    .metric { border-top:3px solid; padding-top:.35rem; min-width:0 }
+    .metric strong { display:block; font-size:1.36rem; line-height:1.22; font-variant-numeric:tabular-nums }
+    .metric span { color:#d0daea; font-size:.88rem }
+    .filters { display:grid; grid-template-columns:minmax(10rem,2fr) minmax(10rem,1fr); gap:.75rem; max-width:48rem; margin:1.1rem 0 .85rem }
+    .filters label { display:grid; gap:.28rem; font-size:.9rem; color:var(--muted) }
+    input,select { width:100%; min-width:0; background:#1c2634 }
+    input::placeholder { color:#a8b4c3 }
+    .workarea { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(18rem,1fr); gap:1rem; align-items:start }
+    .panel-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; padding:.85rem 1rem }
+    .panel-bar h2 { margin-right:auto }
+    .map-meta { padding:.6rem 1rem .85rem; color:var(--muted); font-size:.86rem }
+    #road-map { height:clamp(20rem,52vh,38rem); background:#243342; isolation:isolate; color-scheme:light }
+    #map-status:not(:empty) { padding:.65rem 1rem; color:#ffdc96 }
+    .road-list-wrap { max-height:clamp(20rem,52vh,38rem); overflow:auto; scrollbar-gutter:stable }
+    #road-list { padding:0; margin:0; list-style:none }
+    #road-list li + li { border-top:1px solid var(--border) }
+    .road-row { border:0; background:transparent; border-radius:0; width:100%; text-align:left; padding:.7rem 1rem; display:block }
+    .road-row:focus-visible { outline-offset:-3px }
+    .road-row[aria-current] { background:#263f5f }
+    .road-row strong { display:block; font-size:.98rem; overflow-wrap:anywhere }
+    .road-status { display:flex; align-items:center; gap:.4rem; margin-top:.2rem; font-size:.85rem; color:#d1dae7 }
+    .status-dot { width:.66rem; height:.66rem; flex:none; border:1px solid #d8e3ee; border-radius:50% }
+    .row-note { display:block; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:.22rem; font-size:.86rem }
+    .list-footer { border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.55rem .85rem }
+    .pager { display:flex; gap:.45rem }
+    .supplementary { margin-top:1rem; padding:.45rem 1rem }
+    #road-detail { width:min(31rem,calc(100% - 2rem)); padding:1.25rem; border:1px solid #60718a; border-radius:.8rem; background:var(--surface); color:var(--ink); max-height:85vh; max-height:85dvh; overflow:auto }
+    #road-detail::backdrop { background:rgb(4 9 17 / .72) }
+    #road-detail h2 { overflow-wrap:anywhere }
+    #road-detail header { display:flex; align-items:center; justify-content:space-between; gap:.8rem }
+    #road-detail dl { margin:1rem 0 }
+    #road-detail dl div { display:grid; grid-template-columns:minmax(7rem,.8fr) minmax(0,1.2fr); gap:.5rem; padding:.45rem 0; border-top:1px solid var(--border) }
+    #road-detail dt { color:var(--muted) }
+    #road-detail dd { margin:0; overflow-wrap:anywhere }
+    #detail-note { white-space:pre-wrap }
+    @media (max-width:800px) {
+      .frame { width:calc(100% - 1.3rem) }
+      .workarea { grid-template-columns:1fr }
+      .road-list-wrap { max-height:25rem }
+      #road-map { height:clamp(19rem,49vh,31rem) }
+    }
+    @media (max-width:550px) {
+      header .frame { padding-block:.85rem }
+      .summary-panel { padding:.8rem }
+      #summary { grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem .8rem }
+      .metric span { font-size:.8rem }
+      .filters { grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:.45rem }
+      header button { flex:none }
+      .list-footer { flex-wrap:wrap }
+    }
   </style>
+  <script defer src="./vendor/leaflet.js"></script>
+  <script type="module">
+    import {startReader} from './mr-reader-dashboard.js';
+    startReader();
+  </script>
 </head>
 <body>
-  <header class="banner"><p>Lesetilgang</p><h1>Kjørelogg · Møre og Romsdal</h1></header>
-  <main>
-    <p id="status" role="status">Åpner sist lagrede fylkeslogg …</p>
-    <button id="open-log" type="button" disabled>Åpne fylkesloggen</button>
+  <header class="banner"><div class="frame">
+    <div><p class="eyebrow">Lesetilgang</p><h1>Kjørelogg · Møre og Romsdal</h1></div>
+    <button type="button" id="refresh">Oppdater</button>
+  </div></header>
+  <main class="frame">
+    <p id="status" role="status">Henter sist lagrede fylkeslogg …</p>
     <noscript>Slå på JavaScript for å åpne fylkesloggen.</noscript>
+    <div id="overview" hidden>
+      <section class="panel summary-panel" aria-labelledby="summary-title">
+        <div class="section-heading"><h2 id="summary-title">Fremdrift</h2><p><strong id="total-roads" class="count"></strong> strekninger i fylkesloggen</p></div>
+        <div id="summary"></div>
+      </section>
+      <div class="filters">
+        <label>Søk etter veg eller kommentar<input id="search" type="search" placeholder="Vegnummer eller tekst"></label>
+        <label>Status<select id="status-filter"><option value="">Alle statuser</option></select></label>
+      </div>
+      <div class="workarea">
+        <section class="panel" aria-labelledby="map-title">
+          <div class="panel-bar"><h2 id="map-title">Vegkart</h2><button type="button" id="fit-map">Tilpass kart</button></div>
+          <div id="road-map" role="region" aria-label="Kart over vegstrekninger i fylkesloggen"></div>
+          <p id="map-status" class="feedback" role="status"></p>
+          <p class="map-meta" id="map-caption"></p>
+        </section>
+        <section class="panel" aria-labelledby="list-title">
+          <div class="panel-bar"><h2 id="list-title">Vegstrekninger</h2></div>
+          <div class="road-list-wrap" id="list-scroll"><ul id="road-list"></ul></div>
+          <div class="list-footer">
+            <p id="list-count" class="hint" role="status"></p>
+            <nav class="pager" id="pages" aria-label="Bla i vegstrekningene"><button type="button" id="prev">Forrige</button><button type="button" id="next">Neste</button></nav>
+          </div>
+        </section>
+      </div>
+      <section class="panel supplementary" id="asphalt" hidden></section>
+    </div>
+    <dialog id="road-detail" aria-labelledby="detail-title">
+      <header><h2 id="detail-title"></h2><button type="button" id="close-detail">Lukk</button></header>
+      <dl id="detail-data"></dl>
+      <button type="button" id="locate-road">Vis i kartet</button>
+    </dialog>
   </main>
-  <script type="module">
-    const status = document.getElementById('status');
-    const button = document.getElementById('open-log');
-
-    async function openLatest() {
-      button.disabled = true;
-      status.textContent = 'Henter sist lagrede fylkeslogg …';
-      try {
-        const response = await fetch('/api/logg', {cache: 'no-store', redirect: 'error'})
-          .catch(() => { throw new Error('Sjekk nettet og last siden på nytt for å kontrollere innloggingen.'); });
-        if (response.status === 204) {
-          status.textContent = 'Det er ennå ingen lagret fylkeslogg for Møre og Romsdal.';
-          return;
-        }
-        if (!response.ok) throw new Error('Kunne ikke hente fylkesloggen (HTTP ' + response.status + ').');
-        const version = response.headers.get('X-Version');
-        if (!version || !response.body) throw new Error('Svaret mangler en lagret fylkeslogg.');
-        const {openCountyView} = await import('./mr-county-view.js');
-        const log = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
-        openCountyView(log, version, false);
-        status.textContent = 'Du har sett versjon ' + version + '. Åpne fylkesloggen på nytt for å hente siste lagring.';
-      } catch (error) {
-        status.textContent = 'Fylkesloggen kunne ikke åpnes. ' + error.message;
-      } finally {
-        button.disabled = false;
-      }
-    }
-    button.addEventListener('click', openLatest);
-    openLatest();
-  </script>
 </body>
 </html>

@@ -49,6 +49,7 @@ export function openCountyView(snapshot, version, localSaveFailed) {
     #mr-county-view{margin:auto;width:min(34rem,94vw);max-height:88vh;max-height:88dvh;padding:1rem;border:1px solid #66778a;border-radius:.85rem;background:#1d222a;color:#f8fafc;overflow:auto}
     #mr-county-view::backdrop{background:rgba(0,0,0,.7)}
     #mr-county-view h2{font-size:1.2rem;margin:0} #mr-county-view p{font-size:.94rem;margin:.65rem 0;line-height:1.45}
+    #mr-county-view a{color:#a6cbff}
     #mr-county-view button,#mr-county-view input{font:inherit;padding:.6rem .75rem;border:1px solid #758498;border-radius:.45rem;background:#303a48;color:inherit;min-height:44px}
     #mr-county-view input{width:100%;box-sizing:border-box}
     #mr-county-view ol{padding:0;list-style:none} #mr-county-view li{border-top:1px solid #58616e;padding:.6rem 0;overflow-wrap:anywhere}
@@ -57,6 +58,7 @@ export function openCountyView(snapshot, version, localSaveFailed) {
   </style>
   <header><h2 id="mr-view-title">MR-fylkeslogg · lesevisning</h2><button type="button" data-close autofocus>Lukk</button></header>
   <p data-source></p><p data-storage hidden></p>
+  <p><a href="./mr-reader.html" target="_blank" rel="noopener">Åpne kart og fremdrift i ny fane</a></p>
   <input type="search" aria-label="Søk etter veg eller kommentar" placeholder="Søk etter veg eller kommentar">
   <p data-count role="status"></p><ol></ol>
   <nav aria-label="Bla i fylkesloggen"><button type="button" data-prev>Forrige</button><button type="button" data-next>Neste</button></nav>`;

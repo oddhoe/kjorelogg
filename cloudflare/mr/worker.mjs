@@ -254,6 +254,10 @@ const clientScript=String.raw`(function client(){
  action('Hent fylkeslogg fra MR',progress=>loadCountyLog(progress,false));
  action('Vis fylkeslogg fra MR',progress=>loadCountyLog(progress,true));
 })();`;
+const readerAssets=new Set([
+ 'mr-reader.html','mr-county-view.js','mr-reader-dashboard.js','mr-reader-data.js','mr-reader-map.js',
+ 'mr-reader-asphalt.js','vendor/leaflet.js','vendor/leaflet.css'
+]);
 export default {async fetch(req,env){
  const url=new URL(req.url);
  const role=url.hostname===env.PILOT_HOST?await requestRole(req,env):null;
@@ -265,11 +269,9 @@ export default {async fetch(req,env){
  }
  if(req.method!=='GET')return new Response(null,{status:405});
  let path=url.pathname==='/'?'index.html':url.pathname.slice(1);
- if(role==='reader'){
-  if(path==='index.html')path='mr-reader.html';
-  else if(path!=='mr-county-view.js')return empty(404);
- }
- if(role==='driver'&&!['index.html','nsm-zones.geojson','mr-county-view.js'].includes(path)&&!/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path))return new Response(null,{status:404});
+ if(role==='reader'&&path==='index.html')path='mr-reader.html';
+ const driverAsset=role==='driver'&&(path==='index.html'||path==='nsm-zones.geojson'||/^vendor\/[a-zA-Z0-9_.\/-]+$/.test(path));
+ if(!readerAssets.has(path)&&!driverAsset)return empty(404);
  // Sonefilen fornyes av den daglige, validerte kildekontrollen på main.
  const source='https://raw.githubusercontent.com/oddhoe/kjorelogg/'+env.APP_REVISION+'/docs/';
  const assetUrl=path==='nsm-zones.geojson'?'https://raw.githubusercontent.com/oddhoe/kjorelogg/main/docs/nsm-zones.geojson':source+path;
@@ -277,7 +279,7 @@ export default {async fetch(req,env){
  if(!res.ok)return new Response('Kilde utilgjengelig',{status:res.status});
  if(path==='mr-reader.html')return new Response(res.body,{headers:{...noStore,'Content-Type':'text/html;charset=utf-8'}});
  const mime={js:'text/javascript',css:'text/css',png:'image/png',geojson:'application/geo+json'};
- if(path!=='index.html')return new Response(res.body,{headers:{...(path==='nsm-zones.geojson'?{'Cache-Control':'no-cache'}:{}),'Content-Type':mime[path.split('.').pop()]||'application/octet-stream'}});
+ if(path!=='index.html')return new Response(res.body,{headers:{...(path==='nsm-zones.geojson'||readerAssets.has(path)?{'Cache-Control':'no-cache'}:{}),'Content-Type':mime[path.split('.').pop()]||'application/octet-stream'}});
  let html=await res.text();
  const markers=['async function exportAppData(){',' const ts=new Date(),fileName=`kjorelogg-fremdrift-backup-','bootApp().then('];
  if(!markers.every(m=>html.split(m).length===2))return new Response('Ukjent appversjon',{status:503});

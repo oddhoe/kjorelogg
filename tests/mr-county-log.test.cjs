@@ -144,12 +144,13 @@ test('each verified reader sees only the reader page and committed records, and 
   }
   const reader = assertion('READER@example.test'), secondReader = assertion('second@example.test'), driver = assertion(env.DRIVER_EMAIL);
   const source = 'https://raw.githubusercontent.com/oddhoe/kjorelogg/pinned/docs/';
+  const viewerAssets = ['mr-county-view.js','mr-reader-dashboard.js','mr-reader-data.js','mr-reader-map.js','mr-reader-asphalt.js','vendor/leaflet.js','vendor/leaflet.css'];
+  const docs = path.join(__dirname,'../docs');
   t.mock.method(globalThis, 'fetch', async url => {
     if (url === env.ACCESS_ISSUER + '/cdn-cgi/access/certs')
       return Response.json({keys:[{...keys.publicKey.export({format:'jwk'}),kid}]});
-    if (url === source + 'mr-reader.html') return new Response('<h1>lesevisning</h1>');
-    if (url === source + 'mr-county-view.js') return new Response('export const readerModule = true;');
-    if (url === source + 'index.html') return new Response(fs.readFileSync(path.join(__dirname,'../docs/index.html')));
+    const file = url.startsWith(source) && url.slice(source.length);
+    if (['mr-reader.html','index.html',...viewerAssets].includes(file)) return new Response(fs.readFileSync(path.join(docs,file)));
     throw new Error('Unexpected outbound request to '+url);
   });
   function visit(token, pathname, method = 'GET', other = {}) {
@@ -163,15 +164,20 @@ test('each verified reader sees only the reader page and committed records, and 
   env.READER_EMAILS = ['reader@example.test',' Second@Example.Test '];
   delete env.READER_EMAIL;
   for (const token of [reader,secondReader]) {
-    for (const pathname of ['/','/index.html']) {
+    for (const pathname of ['/','/index.html','/mr-reader.html']) {
       const res = await visit(token,pathname);
       assert.equal(res.status,200);
       assert.equal(res.headers.get('Cache-Control'),'no-store');
-      assert.equal(await res.text(),'<h1>lesevisning</h1>');
+      assert.equal(await res.text(),fs.readFileSync(path.join(docs,'mr-reader.html'),'utf8'));
     }
-    assert.equal((await visit(token,'/mr-county-view.js')).status,200);
+    for (const asset of viewerAssets) {
+      const res = await visit(token,'/'+asset);
+      assert.equal(res.status,200,asset);
+      assert.equal(res.headers.get('Content-Type'),asset.endsWith('.css')?'text/css':'text/javascript',asset);
+    }
   }
   assert.match(await (await visit(driver,'/')).text(),/Lagre fylkeslogg i MR/);
+  assert.equal(await (await visit(driver,'/mr-reader.html')).text(),fs.readFileSync(path.join(docs,'mr-reader.html'),'utf8'));
   assert.equal((await visit(reader,'/api/logg?parts=1')).status,204);
   assert.equal(db.sql.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
 
