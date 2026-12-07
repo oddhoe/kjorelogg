@@ -26,7 +26,7 @@ async function readLimited(req,limit){
  }finally{reader.releaseLock()}
 }
 function decodePart(text){
- if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
+ if('fromBase64' in Uint8Array&&typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(text);
  return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 }
 function validPart(text,bytes,index){
@@ -152,7 +152,7 @@ async function authorized(req,env){
   return crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(sig),new TextEncoder().encode(header+'.'+payload));
  }catch{return false}
 }
-function client(){
+const clientScript=String.raw`(function client(){
  const exportButton=document.getElementById('btn-export');
  const versionKey='kjorelogg_mr_base_version',maxBytes=32*1024*1024;
  let busy=false,baseVersion='0';
@@ -186,7 +186,7 @@ function client(){
   });
  }
  function decode(text){
-  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
+  if('fromBase64' in Uint8Array&&typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(text);
   return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
  }
  action('Lagre fylkeslogg i MR',async progress=>{
@@ -228,8 +228,7 @@ function client(){
   const blob=await new Response(compressed.pipeThrough(new DecompressionStream('gzip'))).blob();
   await importAppDataFromFile(blob);remember(res.headers.get('X-Version'));alert('Fylkesloggen er hentet.');
  });
-}
-const clientScript='('+client.toString()+')();';
+})();`;
 export default {async fetch(req,env){
  const url=new URL(req.url);
  if(url.hostname!==env.PILOT_HOST||!await authorized(req,env))return new Response('Ingen tilgang',{status:403});
