@@ -133,7 +133,8 @@ function testIdentityProvider() {
   const kid = 'test-county';
   function sign(env, email, overrides = {}) {
     const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
-    const payload = {iss:env.ACCESS_ISSUER, aud:[env.ACCESS_AUDIENCE], exp:Math.floor(Date.now()/1000)+300, email, ...overrides};
+    const payload = {iss:env.ACCESS_ISSUER, aud:[env.ACCESS_AUDIENCE], exp:Math.floor(Date.now()/1000)+300,
+      type:'app', sub:'test-user-id', email, ...overrides};
     const data = encode({alg:'RS256',kid}) + '.' + encode(payload);
     return data + '.' + crypto.sign('sha256', Buffer.from(data), keys.privateKey).toString('base64url');
   }
@@ -285,7 +286,10 @@ test('two Nordland drivers save the same versioned county log while the MR pilot
 
   for (const token of [first,second]) assert.equal((await request(mr,token)).status,403);
   assert.equal((await request(nord,solo)).status,403);
-  assert.equal((await request(nord,identity.sign(nord,mr.DRIVER_EMAIL))).status,403);
+  // The MR driver can also be admitted to Nordland as a reader, using a separate Nordland token.
+  const admittedToNord = identity.sign(nord,mr.DRIVER_EMAIL);
+  assert.deepEqual(await read(nord,admittedToNord),{version:'2',body:'Nordland updated from shared version 1'});
+  assert.equal((await request(nord,admittedToNord,'POST','',{'X-Base-Version':'2'},mrRecord)).status,403);
   assert.equal((await request(mr,identity.sign(mr,nord.DRIVER_EMAILS[0]))).status,403);
   assert.equal((await request({...nord,DRIVER_EMAILS:[],DRIVER_EMAIL:nord.DRIVER_EMAILS[0]},first)).status,403);
   const readOnlyFirst = {...nord,READER_EMAILS:[nord.DRIVER_EMAILS[0]]};
@@ -296,6 +300,53 @@ test('two Nordland drivers save the same versioned county log while the MR pilot
   t.mock.method(console,'error',()=>{});
   assert.equal((await request(nord,first,'POST','',{'X-Base-Version':'2'},mrRecord)).status,507);
   assert.deepEqual(await read(nord,second),{version:'2',body:'Nordland updated from shared version 1'});
+});
+
+test('Nordland Access admits a new personal identity to the reader page and read-only API', async t => {
+  const {default: handler} = await import('../cloudflare/mr/worker.mjs?access-reader');
+  const identity = testIdentityProvider();
+  const db = sqliteBinding();
+  t.after(() => db.sql.close());
+  const env = {COUNTY_ID:'18', PILOT_HOST:'nord.example', ACCESS_ISSUER:'https://access.example', ACCESS_AUDIENCE:'nord',
+    DRIVER_EMAILS:['driver@example.test'], APP_REVISION:'pinned', DB:db};
+  const readerPage = fs.readFileSync(path.join(__dirname,'../docs/mr-reader.html'),'utf8');
+  t.mock.method(globalThis,'fetch',async url => {
+    if (url === env.ACCESS_ISSUER + '/cdn-cgi/access/certs') return Response.json(identity.certs);
+    assert.equal(url,'https://raw.githubusercontent.com/oddhoe/kjorelogg/pinned/docs/mr-reader.html');
+    return new Response(readerPage);
+  });
+  function visit(token, pathname = '/api/logg', method = 'GET', site = 'https://nord.example') {
+    const headers = {Origin:site};
+    if (token) headers['Cf-Access-Jwt-Assertion'] = token;
+    return handler.fetch(new Request(site+pathname,{method,headers}),env);
+  }
+  const email = 'new-reader@example.test';
+  const reader = identity.sign(env,email);
+  const page = await visit(reader,'/');
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/Lesetilgang/);
+  assert.equal((await visit(reader)).status,204);
+  assert.equal(db.sql.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
+
+  env.DB = {prepare(){assert.fail('Unexpected database access')},batch(){assert.fail('Unexpected database access')}};
+  const part = '/api/logg/upload/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  for (const [pathname,method] of [['/api/logg','POST'],['/api/logg/upload','POST'],[part+'/0','PUT'],
+                                  [part+'/complete','POST'],['/api/logg','DELETE'],['/api/logg?version=1','GET']]) {
+    assert.equal((await visit(reader,pathname,method)).status,403,method+' '+pathname);
+  }
+  assert.equal((await visit(reader,'/county-log-merge.js')).status,404);
+  assert.equal((await visit(reader,'/api/logg','GET','https://mr.example')).status,403);
+  assert.equal((await visit(null)).status,403);
+  assert.equal((await visit('not-a-token')).status,403);
+  assert.equal((await visit(testIdentityProvider().sign(env,email))).status,403,'invalid signature');
+  const invalidClaims = [
+    {aud:['mr']}, {iss:'https://other.example'}, {exp:0}, {nbf:Math.floor(Date.now()/1000)+600},
+    {type:'org'}, {type:undefined}, {sub:''}, {sub:'  '}, {sub:undefined}, {email:undefined}, {email:' '},
+    {common_name:'service.access'}
+  ];
+  for (const claims of invalidClaims) {
+    assert.equal((await visit(identity.sign(env,email,claims))).status,403,JSON.stringify(claims));
+  }
 });
 
 test('Nordland accepts 64 MiB, serves immutable parts and streams old-format downloads below the free D1 query limit', async () => {

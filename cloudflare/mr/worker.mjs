@@ -177,7 +177,12 @@ async function requestRole(req,env){
   if(!email)return null;
   const readers=env.READER_EMAILS??[env.READER_EMAIL];
   const isListed=addresses=>Array.isArray(addresses)&&addresses.some(address=>typeof address==='string'&&address.trim().toLowerCase()===email);
-  const role=isListed(readers)?'reader':isListed(drivers)?'driver':null;
+  // Nordland delegates reader admission to its county-specific Cloudflare Access email policy.
+  const accessManagesReaders=env.COUNTY_ID==='18';
+  if(accessManagesReaders&&(p.type!=='app'||typeof p.sub!=='string'||!p.sub.trim()||'common_name' in p))return null;
+  let role=accessManagesReaders?'reader':null;
+  if(isListed(drivers))role='driver';
+  if(isListed(readers))role='reader';
   if(!role)return null;
   if(!keys||expires<Date.now()){
    const res=await fetch(issuer+'/cdn-cgi/access/certs');
