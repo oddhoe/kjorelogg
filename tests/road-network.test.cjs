@@ -99,7 +99,7 @@ test('An online update never reuses a neighbouring legacy tile or saves a failed
   await updateFromCenter(true,63.12,7.75);
   assert.deepEqual(reads,[tile.key]);
   assert.deepEqual(writes,[tile.key]);
-  assert.deepEqual(requests,[[tile.lat,tile.lon,tile.radius,null]]);
+  assert.deepEqual(requests,[[tile.lat,tile.lon,tile.radius,null,0,['F','FGSV']]]);
   loadRoadsAround=async()=>{throw new Error('NVDB 400')};
   await updateFromCenter(true,63.12,7.75);
   assert.equal(writes.length,1);
@@ -107,7 +107,7 @@ test('An online update never reuses a neighbouring legacy tile or saves a failed
   available.delete(tile.key);
   offlineMode=true;
   await updateFromCenter(true,63.12,7.75);
-  assert.equal(reads.at(-1),tile.key);
+  assert.deepEqual(reads.slice(-2),[tile.key,roadTileForArea(63.12,7.75,3,null,['F']).key]);
   assert.ok(!reads.includes(legacyKey),'Old tiles do not distinguish all G/K/branches');
   assert.equal(roads.length,0);
   assert.match(messages.at(-1),/Velg det nedlastede fylket/);

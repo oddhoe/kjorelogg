@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const {createAppContext}=require('./app-vm.cjs');
 
-function run(scenario){
+function run(scenario,globals={}){
   const elements=new Map();
   function element(id){
     if(!elements.has(id))elements.set(id,{
@@ -13,7 +13,7 @@ function run(scenario){
     return elements.get(id);
   }
   const context=createAppContext({
-    KJORELOGG_PILOT:{id:'18',name:'Nordland'},assert,indexedDB:{},
+    KJORELOGG_PILOT:{id:'18',name:'Nordland'},assert,indexedDB:{},...globals,
     document:{getElementById:element,querySelector(){return null},querySelectorAll(){return []},addEventListener(){}},
     fetch(){throw Error('Denne operasjonen skal bare lese lokale data')}
   });
@@ -26,7 +26,7 @@ function run(scenario){
       parts:[[[14.4,67.2],[14.42,67.23]]],...extras
     });
     const cache={
-      ts:Date.now(),meta:{count:1,complete:true,roadModel:ROAD_MODEL_VERSION,cat:'F',categoryCounts:{F:1}},
+      ts:Date.now(),meta:{count:1,complete:true,roadModel:ROAD_MODEL_VERSION,cat:'F-FGSV',categoryCounts:{F:1,FGSV:0}},
       data:[road('Fv834_S1D1')]
     };
     let persisted=0;
@@ -63,9 +63,51 @@ test('Reusing a Nordland package fills only missing roads and keeps all previous
   assert.match(status(),/Ingen manglende/);assert.equal(persisted,1);
 `));
 
+test('FV recovers both groups into the snapshot used by readers while the driving filter stays on FV',async()=>{
+  const {buildReaderOverview}=await import('../docs/mr-reader-data.js');
+  await run(`
+    cache.data.push(road('Fv834_S1D1_G',{trafikantgruppe:'G',gsv:true}));
+    cache.meta.count++;cache.meta.categoryCounts.FGSV++;
+    await click();assert.match(status(),/2 strekninger lagt til/);
+    assert.equal(roadPassesCategoryFilter(geomCache.Fv834_S1D1_G),false);
+    // The Worker and file export serialize the same payload. Capture it before any file I/O.
+    let snapshot;
+    isNativeApp=()=>true;exportAppDataStore=async()=>[];
+    saveGeoJsonNativeIfPossible=async json=>{snapshot=JSON.parse(json);return {relPath:'test',label:'test'}};
+    await exportAppData();
+    const view=buildReaderOverview(snapshot);
+    assert.deepEqual(Object.keys(snapshot.geomCache).sort(),['Fv834_S1D1','Fv834_S1D1_G']);
+    assert.equal(view.rows.length,2);assert.equal(view.mapped,2);
+    assert.equal(view.rows.some(row=>row.key==='Fv834_S1D1_G'),true);
+  `,{buildReaderOverview});
+});
+
+test('Either explicit county-road group can reuse a paired package with zero roads in the selected group',()=>run(`
+  countTilesByFylke=async()=>1;
+  getCountyCacheMeta=async()=>({...cache.meta,ts:cache.ts});
+  settings.categoryFilter={FGSV:true};
+  cache.meta.cat='F-FGSV-K-KGSV';cache.meta.categoryCounts={F:1,FGSV:0,K:1,KGSV:0};cache.meta.count=2;
+  cache.data.push(road('Kv8_S1D1',{kat:'K'}));
+  await updateOfflineCacheInfo();assert.equal(document.getElementById('dl-reuse').hidden,false);
+  assert.match(document.getElementById('btn-offline').textContent,/Ingen treff i filteret/);
+  await click();assert.deepEqual(Object.keys(geomCache),['Fv834_S1D1']);
+  settings.categoryFilter={F:true};
+  cache.data=[road('Fv834_S1D2_G',{trafikantgruppe:'G'})];
+  cache.meta.cat='F-FGSV';cache.meta.categoryCounts={F:0,FGSV:1};cache.meta.count=1;
+  await updateOfflineCacheInfo();assert.equal(document.getElementById('dl-reuse').hidden,false);
+  assert.match(document.getElementById('dl-cache-info').textContent,/FV: 0, FV-GSV: 1/);
+  await click();assert.deepEqual(Object.keys(geomCache).sort(),['Fv834_S1D1','Fv834_S1D2_G']);
+`));
+
+test('A legacy single-group package cannot confirm that the other group was downloaded',()=>run(`
+  cache.meta.cat='F';cache.meta.categoryCounts={F:1};
+  await click();assert.match(status(),/Last ned/);assert.equal(persisted,0);
+`));
+
 test('Recovery honors the selected group and never adds routes used only as reference lines',()=>run(`
   settings.categoryFilter={KGSV:true};settings.kvgsvLangsKat='F';
-  cache.meta.cat='F-FGSV-K-KGSV';cache.meta.categoryCounts={F:1,FGSV:0,K:0,KGSV:1};cache.meta.count=2;
+  cache.meta.cat='F-FGSV-K-KGSV';cache.meta.categoryCounts={F:1,FGSV:1,K:0,KGSV:1};cache.meta.count=3;
+  cache.data.push(road('Fv834_S1D1_G',{trafikantgruppe:'G'}));
   cache.data.push(road('Kv8_S1D1_G',{kat:'K',trafikantgruppe:'G'}));
   await click();
   assert.deepEqual(Object.keys(geomCache),['Kv8_S1D1_G']);
