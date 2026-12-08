@@ -102,7 +102,7 @@ for (const mode of ['success','network','tile-quota','county-quota','cancel','fi
   test('County download and tracking commit order: '+mode, () => simulate(mode));
 }
 
-test('Downloading from FV view saves FV and FV-GSV together and keeps the driver’s filter', async () => {
+for (const category of ['F','FGSV']) test('Downloading a county from filter '+category+' stores both FV groups and keeps the selected view', async () => {
   const segments = [[1,'K'],[101,'G'],[102,'G']].map(([delstrekning,trafikantgruppe]) => ({
     type:'HOVED', detaljnivå:'Vegtrase og kjørebane', kommune:1539,
     typeVeg:trafikantgruppe==='G' ? 'Gang- og sykkelveg' : 'Enkel bilveg',
@@ -116,9 +116,9 @@ test('Downloading from FV view saves FV and FV-GSV together and keeps the driver
     assert.equal(new URL(href).searchParams.get('vegsystemreferanse'),'FV');
     return {ok:true,json:async()=>({objekter:segments})};
   };
-  const context = downloadContext({URL, fetch, queueMicrotask});
+  const context = downloadContext({URL, fetch, queueMicrotask, category});
   await vm.runInContext(`(async()=>{
-    settings.categoryFilter={F:true};
+    settings.categoryFilter={[category]:true};
     const written=new Map();
     generateTileGrid=()=>[[62.56,7.68]];
     loadTile=async()=>null;
@@ -132,15 +132,31 @@ test('Downloading from FV view saves FV and FV-GSV together and keeps the driver
     updateOfflineCacheInfo=async()=>{};
     await startOfflineDownload();
 
-    assert.deepEqual(settings.categoryFilter,{F:true});
+    assert.deepEqual(settings.categoryFilter,{[category]:true});
     const key=activeCountyCacheKey('15',['F','FGSV']);
     const data=written.get(key).data, meta=written.get('__county_meta_'+key).value;
     assert.equal(meta.count,3);
     assert.deepEqual(meta.categoryCounts,{F:1,FGSV:2});
-    assert.deepEqual(data.filter(roadPassesCategoryFilter).map(r=>r.key),['Fv64_S1D1']);
+    const visible=category==='F'?['Fv64_S1D1']:['Fv64_S1D101','Fv64_S1D102'];
+    assert.deepEqual(data.filter(roadPassesCategoryFilter).map(r=>r.key),visible);
     assert.equal(Object.keys(geomCache).length,3);
     assert.match(document.getElementById('dl-status').textContent,/3 strekninger.*2 GSV/);
     settings.categoryFilter={FGSV:true};
     assert.deepEqual(data.filter(roadPassesCategoryFilter).map(r=>r.key),['Fv64_S1D101','Fv64_S1D102']);
   })()`,context);
+});
+
+test('county status lists both FV groups even when the selected display group is empty', async () => {
+  await vm.runInContext(`(async()=>{
+    settings.categoryFilter={FGSV:true};
+    countTilesByFylke=async()=>1;
+    getCountyCacheMeta=async(county,key,keys)=>{
+      assert.equal(county,'15');assert.deepEqual(keys,['F','FGSV']);
+      return {roadModel:ROAD_MODEL_VERSION,complete:true,cat:'F-FGSV',count:1,
+        categoryCounts:{F:1,FGSV:0},ts:Date.now()};
+    };
+    await updateOfflineCacheInfo();
+    assert.match(document.getElementById('dl-cache-info').textContent,/FV: 1, FV-GSV: 0/);
+    assert.match(document.getElementById('btn-offline').textContent,/Ingen treff i filteret/);
+  })()`,downloadContext());
 });
