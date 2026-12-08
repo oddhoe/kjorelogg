@@ -133,6 +133,13 @@ async function countyApi(req,db,url,role='driver',sharedDrivers=false){
   if(!initialized)return empty(match?404:204);
  }else{
   if(role!=='driver'||(req.method!=='GET'&&req.headers.get('Origin')!==url.origin))return empty(403);
+  if(sharedDrivers&&req.method!=='GET'){
+   // An already open driver page can otherwise publish an unchecked snapshot after the update.
+   if(req.method==='POST'&&url.pathname==='/api/logg')return empty(428);
+   const multipartWrite=(req.method==='POST'&&url.pathname==='/api/logg/upload')||
+    (match&&req.method===(match[2]==='complete'?'POST':'PUT'));
+   if(multipartWrite&&req.headers.get('X-County-Save-Protocol')!=='2')return empty(428);
+  }
   await createCountyTables(db);
  }
  if(url.pathname==='/api/logg'){
@@ -208,10 +215,12 @@ function countyClientScript(pilot){
  return String.raw`(function client(){
  const exportButton=document.getElementById('btn-export');
  const versionKey='${versionKey}',maxBytes=${limitMiB}*1024*1024;
- let busy=false,baseVersion='0';
+ const isNordland=globalThis.KJORELOGG_PILOT?.id==='18';
+ let busy=false,baseVersion='0',baseRoads=null;
  try{baseVersion=localStorage.getItem(versionKey)||'0'}catch(e){}
- function remember(version){
+ function remember(version,roads=null){
   baseVersion=String(version);
+  baseRoads=roads;
   try{localStorage.setItem(versionKey,baseVersion)}catch(e){}
  }
  function action(label,fn){
@@ -224,6 +233,9 @@ function countyClientScript(pilot){
   };
  }
  async function request(path,init={}){
+  if(isNordland&&init.method&&init.method!=='GET'){
+   init={...init,headers:{...init.headers,'X-County-Save-Protocol':'2'}};
+  }
   const res=await fetch('/api/logg'+path,{...init,redirect:'error',cache:'no-store'});
   if(res.status===409){
    const error=Error('Nyere fylkeslogg finnes. Eksporter lokale endringer før du henter fylkesloggen.');
@@ -231,6 +243,7 @@ function countyClientScript(pilot){
   }
   if(res.status===413)throw Error('Loggen overskrider pilotens grense på ${limitMiB} MiB komprimert. Eksporter GeoJSON lokalt.');
   if(res.status===507)throw Error('Fylkesdatabasen har ikke plass til lagringen. Eksporter lokale endringer før du henter fylkesloggen.');
+  if(res.status===428)throw Error('Lagringsfunksjonen er oppdatert. Eksporter lokale endringer, last inn Nordland-piloten på nytt og prøv igjen.');
   if(!res.ok)throw Error('Cloudflare svarte '+res.status+'. Lokale registreringer er beholdt.');
   return res;
  }
@@ -273,30 +286,62 @@ function countyClientScript(pilot){
    throw Error('Finner ikke riktig grunnversjon for sammenslåing. Eksporter den lokale loggen før du henter fylkesloggen.');
   return {version:found,data:await parseLog(await compressedStream(res))};
  }
- action('Lagre fylkeslogg i ${county}',async progress=>{
+ function checkReadyToSave(){
   if(gps.watching)throw Error('Stopp GPS før du lagrer fylkesloggen.');
+  if(isNordland&&(_downloadInProgress||(typeof _countyPackageRecoveryInProgress!=='undefined'&&_countyPackageRecoveryInProgress))){
+   throw Error('Vent til nedlasting eller innlegging av fylkets vegnett er ferdig før du lagrer fylkesloggen.');
+  }
+ }
+ async function prepareSave(checks){
+  await flushPendingIdbWrites();
+  const snapshot=await exportAppData(true);
+  checkReadyToSave();
+  const inventory=checks?.countySaveInventory(snapshot);
+  if(inventory&&!inventory.hasContent){
+   throw Error('Fylkesloggen på enheten er tom. Åpne «Fremdrift → Last fylkets vegnett» for å legge til vegnettet før du lagrer.');
+  }
+  return {body:await compressLog(snapshot),inventory};
+ }
+ function inventoryText(inventory){
+  return inventory.active.length+' vegstrekninger med geometri · '+inventory.plans+' asfalttiltak.';
+ }
+ action('Lagre fylkeslogg i ${county}',async progress=>{
+  checkReadyToSave();
   progress('Forbereder fylkesloggen …');
   const originalVersion=baseVersion;
-  await flushPendingIdbWrites();
-  // Keep an immutable copy of the data the driver actually submitted.
-  const body=await compressLog(await exportAppData(true));
+  const checks=isNordland?await import('./county-log-merge.js'):null;
+  const {body,inventory}=await prepareSave(checks);
+  let base=null;
+  if(checks&&originalVersion!=='0'){
+   if(baseRoads===null){
+    progress('Kontrollerer vegnettet mot versjon '+originalVersion+' …');
+    base=(await savedSnapshot(originalVersion)).data;
+    baseRoads=checks.countySaveInventory(base).active;
+   }
+   checks.checkCountyNetwork(baseRoads,inventory);
+  }
   try{
-   remember(await publish(body,originalVersion,progress));alert('Fylkesloggen er lagret i ${county}.');return;
-  }catch(error){if(error.status!==409||globalThis.KJORELOGG_PILOT?.id!=='18')throw error}
+   const stored=await publish(body,originalVersion,progress);
+   remember(stored,inventory?.active);
+   alert('Fylkesloggen er lagret i ${county}.'+(inventory?' Versjon '+stored+' · '+inventoryText(inventory):''));return;
+  }catch(error){if(error.status!==409||!checks)throw error}
   progress('Sammenligner sjåførenes endringer …');
-  const {mergeCountyLogs}=await import('./county-log-merge.js');
+  if(originalVersion!=='0'&&!base)base=(await savedSnapshot(originalVersion)).data;
   const local=await parseLog(body.stream());
-  const base=originalVersion==='0'?null:(await savedSnapshot(originalVersion)).data;
   for(let attempt=0;attempt<2;attempt++){
    const latest=await savedSnapshot(null);
-   let combined;
-   try{combined=mergeCountyLogs(base,local,latest.data)}catch(error){
+   let combined,mergedInventory;
+   try{
+    combined=checks.mergeCountyLogs(base,local,latest.data);
+    mergedInventory=checks.countySaveInventory(combined);
+    checks.checkCountyNetwork(checks.countySaveInventory(latest.data).active,mergedInventory);
+   }catch(error){
     throw Error('Kunne ikke slå sammen kjøringene. '+error.message+' Eksporter lokale endringer før du henter fylkesloggen.');
    }
    try{
     const stored=await publish(await compressLog(combined),latest.version,progress);
     // The local device still contains its original branch until an explicit import succeeds.
-    alert('Begge sjåførenes endringer er lagret i versjon '+stored+'. Velg «Hent fylkeslogg fra ${county}» før neste kjøring for å få den samlede loggen på denne enheten.');return;
+    alert('Begge sjåførenes endringer er lagret i versjon '+stored+'. '+inventoryText(mergedInventory)+' Velg «Hent fylkeslogg fra ${county}» før neste kjøring for å få den samlede loggen på denne enheten.');return;
    }catch(error){if(error.status!==409)throw error}
   }
   throw Error('En annen sjåfør lagret på nytt under sammenslåingen. Dine lokale endringer er beholdt. Prøv å lagre igjen.');

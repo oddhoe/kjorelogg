@@ -118,6 +118,38 @@ function index(snapshot) {
 
 const emptyRoad = {progress: {}};
 
+// The cloud export contains the progress geometry, separately from the offline county package.
+// A missing entry can be a lost local cache. Only a tombstone identifies a driver's deletion.
+export function countySaveInventory(snapshot) {
+  const removed = new Set();
+  for (const field of [snapshot.deletedGeomKeys, snapshot.deletedGeom, snapshot.state?.deletedGeom,
+      snapshot.state?.deletedGeomKeys, snapshot.deletions?.geom, snapshot.deletions?.geomCache]) {
+    const keys = Array.isArray(field) ? field : Object.keys(field || {}).filter(key => field[key]);
+    for (const key of keys) removed.add(key);
+  }
+  const active = [], accountedFor = new Set(removed);
+  for (const [key, road] of Object.entries(snapshot.geomCache || {})) {
+    if (key.startsWith('ASPHALT::') || removed.has(key)) continue;
+    const parts = Array.isArray(road) ? road : road?.parts;
+    if (!Array.isArray(parts) || !parts.some(part => Array.isArray(part) && part.length >= 2)) continue;
+    accountedFor.add(key);
+    if (!road.retiredFromNetwork) active.push(key);
+  }
+  const plans = snapshot.asphaltPlan?.length || 0;
+  const hasContent = accountedFor.size > 0 || plans > 0 ||
+    statusFields.some(field => snapshot.state?.[field]?.length) ||
+    roadFields.some(field => Object.keys(snapshot[field] || {}).length);
+  return {active, accountedFor, plans, hasContent};
+}
+
+export function checkCountyNetwork(previousRoads, inventory) {
+  const missing = previousRoads.filter(key => !inventory.accountedFor.has(key));
+  if (missing.length) {
+    throw Error('Lagringen ble stoppet. ' + missing.length + ' vegstrekninger fra fylkesloggen mangler på enheten uten å være merket som slettet. ' +
+      'Åpne «Last fylkets vegnett» og legg til manglende veger fra fylkespakken. Eksporter lokale endringer før du eventuelt henter fylkesloggen fra Nordland.');
+  }
+}
+
 export function mergeCountyLogs(base, local, remote) {
   if (!local || !remote) invalid('Lokal eller delt fylkeslogg mangler.');
   const original = index(base), ours = index(local), theirs = index(remote);

@@ -9,6 +9,7 @@ const {DatabaseSync} = require('node:sqlite');
 const worker = fs.readFileSync(process.env.MR_WORKER_PATH || path.join(__dirname, '../cloudflare/mr/worker.mjs'), 'utf8');
 const api = import('data:text/javascript;base64,' + Buffer.from(worker + '\nexport {countyApi};').toString('base64')).then(x => x.countyApi);
 const origin = 'https://county.example', MiB = 1024 * 1024;
+const nordlandSaveHeaders = {'X-County-Save-Protocol':'2'};
 
 function sqliteBinding() {
   const sql = new DatabaseSync(':memory:');
@@ -37,20 +38,21 @@ function sqliteBinding() {
 }
 function app(nordland = false) {
   const db = sqliteBinding();
+  const saveHeaders = nordland ? nordlandSaveHeaders : {};
   async function req(suffix, method = 'GET', headers = {}, body) {
     const url = new URL('/api/logg' + suffix, origin);
     const request = new Request(url, {method, headers: {Origin: origin, ...headers}, body});
     return (await api)(request, db, url, 'driver', nordland);
   }
   async function start(base, length) {
-    const res = await req('/upload','POST',{'X-Base-Version':String(base),'X-Compressed-Bytes':String(length)});
+    const res = await req('/upload','POST',{...saveHeaders,'X-Base-Version':String(base),'X-Compressed-Bytes':String(length)});
     assert.equal(res.status, 201);
     return res.json();
   }
   async function part(id,i,buffer) {
-    return req('/upload/'+id+'/'+i, 'PUT', {}, buffer.toString('base64'));
+    return req('/upload/'+id+'/'+i, 'PUT', saveHeaders, buffer.toString('base64'));
   }
-  const finish = id => req('/upload/'+id+'/complete','POST');
+  const finish = id => req('/upload/'+id+'/complete','POST',saveHeaders);
   return {db, req, start, part, finish};
 }
 test('legacy rows and legacy clients can read and save; empty and stale versions are handled', async () => {
@@ -65,6 +67,29 @@ test('legacy rows and legacy clients can read and save; empty and stale versions
   }
   assert.equal((await req('', 'POST', {'X-Base-Version':'0'}, zipped)).status,409);
   assert.equal((await req('/upload', 'POST', {'X-Base-Version':'0','X-Compressed-Bytes':'100'})).status,409);
+});
+test('Nordland rejects older save requests at each write step while keeping published logs readable', async () => {
+  const {db,req,start,part,finish} = app(true);
+  const data = gzipSync('første fylkeslogg');
+  const base = {'X-Base-Version':'0','X-Compressed-Bytes':String(data.length)};
+  for (const headers of [base,{...base,'X-County-Save-Protocol':'1'}]) {
+    assert.equal((await req('/upload','POST',headers)).status,428);
+  }
+  for (const headers of [base,{...base,...nordlandSaveHeaders}]) {
+    assert.equal((await req('','POST',headers,data)).status,428);
+  }
+  assert.equal((await req('/upload','POST',{...base,Origin:'https://wrong.test'})).status,403);
+  assert.equal(db.sql.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
+
+  const {id} = await start(0,data.length);
+  const path = '/upload/'+id;
+  assert.equal((await req(path+'/0','PUT',{},data.toString('base64'))).status,428);
+  assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM county_part').get().n,0);
+  assert.equal((await part(id,0,data)).status,204);
+  assert.equal((await req(path+'/complete','POST')).status,428);
+  assert.equal((await req('')).status,204);
+  assert.equal((await finish(id)).status,200);
+  assert.deepEqual(Buffer.from(await (await req('')).arrayBuffer()),data);
 });
 test('staging stays private, partial, conflicting and interrupted writes never replace the committed version', async () => {
   const {db,req,start,part,finish} = app();
@@ -243,10 +268,10 @@ test('two Nordland drivers save the same versioned county log while the MR pilot
   }
   async function stage(token, content, base) {
     const zip = gzipSync(content);
-    const start = await request(nord,token,'POST','/upload',{'X-Base-Version':String(base),'X-Compressed-Bytes':String(zip.length)});
+    const start = await request(nord,token,'POST','/upload',{...nordlandSaveHeaders,'X-Base-Version':String(base),'X-Compressed-Bytes':String(zip.length)});
     assert.equal(start.status,201);
     const {id} = await start.json();
-    const staged = await request(nord,token,'PUT','/upload/'+id+'/0',{},zip.toString('base64'));
+    const staged = await request(nord,token,'PUT','/upload/'+id+'/0',nordlandSaveHeaders,zip.toString('base64'));
     assert.equal(staged.status,204);
     return '/upload/'+id+'/complete';
   }
@@ -262,14 +287,14 @@ test('two Nordland drivers save the same versioned county log while the MR pilot
   assert.equal((await request(nord,second)).status,204);
   const inputs = [{token:first,content:'Nordland from first driver'},{token:second,content:'Nordland from second driver'}];
   const uploads = await Promise.all(inputs.map(({token,content})=>stage(token,content,0)));
-  const commits = await Promise.all(inputs.map(({token},i)=>request(nord,token,'POST',uploads[i])));
+  const commits = await Promise.all(inputs.map(({token},i)=>request(nord,token,'POST',uploads[i],nordlandSaveHeaders)));
   assert.deepEqual(commits.map(r=>r.status).sort(),[200,409]);
   const winner = commits.findIndex(r=>r.status===200), other = inputs[1-winner];
   for (const token of [first,second]) {
     assert.deepEqual(await read(nord,token),{version:'1',body:inputs[winner].content});
   }
   const followup = await stage(other.token,'Nordland updated from shared version 1',1);
-  assert.deepEqual(await (await request(nord,other.token,'POST',followup)).json(),{version:2});
+  assert.deepEqual(await (await request(nord,other.token,'POST',followup,nordlandSaveHeaders)).json(),{version:2});
   assert.deepEqual(await read(nord,inputs[winner].token),{version:'2',body:'Nordland updated from shared version 1'});
   assert.deepEqual(await read(mr,solo),{version:'1',body:'MR original'});
 
@@ -298,7 +323,8 @@ test('two Nordland drivers save the same versioned county log while the MR pilot
   assert.deepEqual(await read(readOnlyFirst,first),{version:'2',body:'Nordland updated from shared version 1'});
   nord.DB.sql.exec("CREATE TRIGGER at_capacity BEFORE INSERT ON county_log BEGIN SELECT RAISE(ABORT,'SQLITE_FULL'); END");
   t.mock.method(console,'error',()=>{});
-  assert.equal((await request(nord,first,'POST','',{'X-Base-Version':'2'},mrRecord)).status,507);
+  const full = await stage(first,'Lagring ved full database',2);
+  assert.equal((await request(nord,first,'POST',full,nordlandSaveHeaders)).status,507);
   assert.deepEqual(await read(nord,second),{version:'2',body:'Nordland updated from shared version 1'});
 });
 
@@ -352,7 +378,7 @@ test('Nordland Access admits a new personal identity to the reader page and read
 test('Nordland accepts 64 MiB, serves immutable parts and streams old-format downloads below the free D1 query limit', async () => {
   const {countyPartStream} = await import('../docs/mr-county-view.js');
   const {db,req,start,part,finish} = app(true), total = 64*MiB;
-  assert.equal((await req('/upload','POST',{'X-Base-Version':'0','X-Compressed-Bytes':String(total+1)})).status,413);
+  assert.equal((await req('/upload','POST',{...nordlandSaveHeaders,'X-Base-Version':'0','X-Compressed-Bytes':String(total+1)})).status,413);
   const {id} = await start(0,total);
   // Independently valid concatenated gzip members keep the fixture bounded to one MiB at a time.
   const input = Buffer.alloc(MiB,65), overhead = gzipSync(input,{level:0}).length - MiB;

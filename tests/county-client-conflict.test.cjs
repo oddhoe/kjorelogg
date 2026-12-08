@@ -15,24 +15,29 @@ function log(notes) {
 
 // Invoke the actual menu actions with in-memory HTTP fixtures. The completed snapshot list
 // is immutable; a second driver's save can be injected when an upload reaches completion.
-async function openClient({local,versions,base=0,beforeComplete,pilot=nordland}) {
+async function openClient({local,versions,base=0,beforeComplete,pilot=nordland,downloading=false}) {
   const actions = new Map(), alerts = [], baseUpdates = [], uploads = [], imports = [], reads = [];
   const api = '/api/logg';
   const ok = value => Response.json(value);
-  const restored = {version:String(base)};
+  const versionKey=pilot?'kjorelogg_'+pilot.id+'_base_version':'kjorelogg_mr_base_version';
+  const storage=new Map([[versionKey,String(base)]]);
   let activeUpload;
   async function fetch(path, init) {
     const url = new URL(path,'https://county.example');
     const method = init.method || 'GET';
+    const headers=new Headers(init.headers);
+    if (pilot?.id==='18' && method!=='GET' && headers.get('X-County-Save-Protocol')!=='2') {
+      return new Response(null,{status:428});
+    }
     if (method === 'GET' && url.pathname === api) {
       const asked = url.searchParams.get('version');
       const version = asked ? Number(asked) : versions.length;
       reads.push(asked || 'latest');
-      if (!version || !versions[version-1]) return new Response(null,{status:404});
+      if (!version || !versions[version-1]) return new Response(null,{status:asked?404:204});
       return new Response(gzipSync(JSON.stringify(versions[version-1])),{headers:{'X-Version':String(version)}});
     }
     if (method === 'POST' && url.pathname === api+'/upload') {
-      const expected = Number(init.headers['X-Base-Version']);
+      const expected = Number(headers.get('X-Base-Version'));
       uploads.push(expected);
       if (expected !== versions.length) return new Response(null,{status:409});
       activeUpload = {expected,parts:[]};
@@ -59,15 +64,19 @@ async function openClient({local,versions,base=0,beforeComplete,pilot=nordland})
   }
   const sandbox = vm.createContext({
     document:{getElementById:id=>id==='btn-export'?{parentNode}:null,createElement:()=>({})},
-    _appReady:true, gps:{watching:false}, confirm:()=>true, alert:message=>alerts.push(message), fetch,
-    localStorage:{getItem:()=>restored.version,setItem:(_,value)=>{baseUpdates.push(value);restored.version=value}},
+    _appReady:true, _downloadInProgress:downloading, gps:{watching:false},
+    confirm:()=>true, alert:message=>alerts.push(message), fetch,
+    localStorage:{
+      getItem:key=>storage.get(key)??null,
+      setItem(key,value){storage.set(key,value);if (key===versionKey) baseUpdates.push(value);}
+    },
     async flushPendingIdbWrites(){}, async exportAppData(){return local;},
     async importAppDataFromFile(blob){imports.push(JSON.parse(await blob.text()));},
-    KJORELOGG_PILOT:pilot, FileReader,Response,Blob,CompressionStream,DecompressionStream,
+    KJORELOGG_PILOT:pilot, FileReader,Response,Headers,Blob,CompressionStream,DecompressionStream,
     mergeModule:await import('../docs/county-log-merge.js')
   });
   const script = (await client).countyClientScript(pilot)
-    .replace("await import('./county-log-merge.js')",'mergeModule');
+    .replaceAll("await import('./county-log-merge.js')",'mergeModule');
   vm.runInContext(script,sandbox);
   const name = pilot?.name || 'MR';
   return {alerts,uploads,baseUpdates,imports,reads,
@@ -127,4 +136,106 @@ test('two initial Nordland logs merge without requesting version zero, and a con
   await retry.save();
   assert.deepEqual(versions.at(-1).roadComments,{A:'first driver',C:'2',B:'second driver'});
   assert.deepEqual(retry.reads,['latest']);
+});
+
+function countyNetwork() {
+  const key='Fv834_S1D1';
+  return {...log({}),geomCache:{[key]:{
+    key,veg:'Fv834',seg:'S1D1',fylke:'18',parts:[[[14.4,67.3],[14.41,67.3]]]
+  }}};
+}
+
+test('a fresh empty log cannot create a misleading first Nordland version', async () => {
+  const versions=[];
+  const ui=await openClient({local:log({}),versions});
+  await ui.save();
+  assert.equal(versions.length,0);
+  assert.deepEqual(ui.baseUpdates,[]);
+  assert.match(ui.alerts.at(-1),/vegnett|strekning|fylkeslogg.*tom/i);
+});
+
+for (const base of [0,1,2]) {
+  test('an empty local log never hides a saved Nordland network with device base '+base, async () => {
+    const versions=[countyNetwork(),countyNetwork()];
+    const originalGeometry=structuredClone(versions[1].geomCache);
+    const ui=await openClient({local:log({}),versions,base});
+    await ui.save();
+    assert.deepEqual(versions.at(-1).geomCache,originalGeometry);
+    if (versions.length===2) {
+      assert.deepEqual(ui.baseUpdates,[]);
+      assert.match(ui.alerts.at(-1),/vegnett|strekning|fylkeslogg.*tom/i);
+    }
+  });
+}
+
+test('an asphalt change made on a device missing the network cannot remove shared roads', async () => {
+  const local={...log({}),asphaltPlan:[{id:'nord-26',veg:'FV834'}]};
+  for (const base of [1,2]) {
+    const versions=[countyNetwork(),countyNetwork()];
+    const originalGeometry=structuredClone(versions[1].geomCache);
+    const ui=await openClient({local,versions,base});
+    await ui.save();
+    assert.deepEqual(versions.at(-1).geomCache,originalGeometry);
+    if (versions.length>2) assert.deepEqual(versions.at(-1).asphaltPlan,local.asphaltPlan);
+    else {
+      assert.deepEqual(ui.baseUpdates,[]);
+      assert.match(ui.alerts.at(-1),/vegnett|strekning|hent|eksporter/i);
+    }
+  }
+});
+
+test('substituting a different road with the same total count cannot silently drop an existing reference', async () => {
+  const versions=[countyNetwork()];
+  const local=countyNetwork();
+  const previousKey='Fv834_S1D1',newKey='Fv834_S1D2';
+  local.geomCache[newKey]={...local.geomCache[previousKey],key:newKey,seg:'S1D2'};
+  delete local.geomCache[previousKey];
+  const ui=await openClient({local,versions,base:1});
+  await ui.save();
+  assert.ok(versions.at(-1).geomCache[previousKey]);
+  if (versions.length>1) assert.deepEqual(versions.at(-1).geomCache[newKey],local.geomCache[newKey]);
+  else assert.match(ui.alerts.at(-1),/vegnett|strekning|hent|eksporter/i);
+});
+
+test('a new Nordland asphalt plan can be shared before the first road download', async () => {
+  const local={...log({}),asphaltPlan:[{id:'nord-26',veg:'FV834'}]};
+  const versions=[];
+  const ui=await openClient({local,versions});
+  await ui.save();
+  assert.equal(versions.length,1);
+  assert.deepEqual(versions[0].asphaltPlan,local.asphaltPlan);
+  assert.match(ui.alerts.at(-1),/0 vegstrekninger med geometri.*1 asfalttiltak/);
+});
+
+test('after a confirmed save the next edit reuses the known road references on the device', async () => {
+  const versions=[countyNetwork()],local=countyNetwork();
+  const ui=await openClient({local,versions,base:1});
+  await ui.save();
+  assert.deepEqual(ui.reads,['1']);
+  assert.match(ui.alerts.at(-1),/Versjon 2.*1 vegstrekning/);
+  local.roadComments.Fv834_S1D1='Kjøres senere';
+  await ui.save();
+  assert.deepEqual(ui.reads,['1']);
+  assert.equal(versions.length,3);
+  assert.equal(versions[2].roadComments.Fv834_S1D1,'Kjøres senere');
+});
+
+test('a driver can share a deliberate removal of the last road with its deletion marker', async () => {
+  const key='Fv834_S1D1';
+  const local={...log({}),state:{deletedGeom:[key]},deletedGeomKeys:[key],deletions:{geom:[key]}};
+  const versions=[countyNetwork()];
+  const ui=await openClient({local,versions,base:1});
+  await ui.save();
+  assert.equal(versions.length,2);
+  assert.deepEqual(versions[1].deletedGeomKeys,[key]);
+  assert.equal(versions[1].geomCache?.[key],undefined);
+});
+
+test('a driver cannot save a partial snapshot during a county download', async () => {
+  const versions=[];
+  const ui=await openClient({local:countyNetwork(),versions,downloading:true});
+  await ui.save();
+  assert.equal(versions.length,0);
+  assert.deepEqual(ui.uploads,[]);
+  assert.match(ui.alerts.at(-1),/nedlasting|lastes ned|vent|fullf.r/i);
 });

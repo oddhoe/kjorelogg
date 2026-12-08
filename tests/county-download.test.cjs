@@ -7,7 +7,13 @@ function downloadContext(globals = {}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
-      elements.set(id, {value: id === 'dl-fylke' ? '15' : '10', style: {}, addEventListener() {}});
+      const listeners = new Map(), classes = new Set();
+      elements.set(id, {
+        value: id === 'dl-fylke' ? '15' : '10', style: {},
+        classList: {contains: name => classes.has(name), add: name => classes.add(name), remove: name => classes.delete(name)},
+        addEventListener: (type, callback) => listeners.set(type, callback),
+        click(){ return listeners.get('click')?.call(this); }
+      });
     }
     return elements.get(id);
   }
@@ -42,8 +48,19 @@ function simulate(mode) {
         const index=reads++;
         if(index===1){
           if(mode==='network')throw new Error('NVDB 503');
-          if(mode==='cancel')await startOfflineDownload();
+          if(mode==='cancel')await document.getElementById('dl-start').click();
           if(mode==='filters')roadFilterRevision++;
+          if(mode==='hide'){
+            const dialog=document.getElementById('offline-modal'),close=document.getElementById('dl-close');
+            assert.equal(close.textContent,'Skjul');
+            close.click();
+            assert.equal(dialog.classList.contains('hidden'),true);
+            getProgressFylkeId=()=>'18';
+            document.getElementById('progress-load-fylke-btn').click();
+            assert.equal(dialog.classList.contains('hidden'),false);
+            assert.equal(document.getElementById('dl-fylke').value,'15');
+            assert.equal(dlAbort,false);
+          }
         }
         return source[index];
       };
@@ -56,6 +73,8 @@ function simulate(mode) {
         assert.equal(f,'15');assert.equal(meta.tiles,2);assert.equal(meta.complete,true);
         if(mode==='county-quota')return false;
         installed=records;
+        if(mode==='filter-during-commit')roadFilterRevision++;
+        if(mode==='import-during-commit')_dataGeneration++;
         return true;
       };
       directionState.bevart={fwd:true};
@@ -67,7 +86,10 @@ function simulate(mode) {
         events.push('tracking-after-commit');return 0;
       };
       updateProgressMap=()=>events.push('map');
-      flushPendingIdbWrites=async()=>{};
+      flushPendingIdbWrites=async()=>{
+        if(mode==='import-during-progress-write')_dataGeneration++;
+        return mode!=='progress-quota';
+      };
       updateOfflineCacheInfo=async()=>{};
       await startOfflineDownload();
       assert.equal(JSON.stringify(geomCache),oldGeometry);
@@ -75,9 +97,10 @@ function simulate(mode) {
       assert.deepEqual(Array.from(skipKeys),oldSkips);
       assert.equal(_downloadInProgress,false);
       assert.equal(document.getElementById('dl-start').disabled,false);
+      assert.equal(document.getElementById('dl-close').textContent,'Lukk');
       const message=document.getElementById('dl-status').textContent;
-      if(mode==='success'){
-        assert.match(message,/lagret som fylkes-cache/);
+      if(mode==='success'||mode==='hide'){
+        assert.match(message,/✅.*lagret som fylkes-cache/);
         assert.deepEqual(events,['county-write','tracking-after-commit','map']);
         const [r]=installed;
         assert.equal(r.ferryOnly,false);assert.equal(r.typeVeg,'Bilferje');assert.equal(r.kommune,'1539');
@@ -86,6 +109,19 @@ function simulate(mode) {
         assert.deepEqual(r.partsWithMeter,[...source[0][0].partsWithMeter,...source[1][0].partsWithMeter]);
         assert.equal(r.len,Math.round(calcPartsKm([first,second])*1000));
         assert.equal(tileWrites.length,2);
+      }else if(['filter-during-commit','import-during-commit','import-during-progress-write','progress-quota'].includes(mode)){
+        assert.notEqual(installed,old);
+        assert.doesNotMatch(message,/✅/);
+        if(mode.endsWith('-during-commit')){
+          assert.deepEqual(events,['county-write']);
+          assert.match(message,/vegene ble ikke lagt til i fremdriften/);
+        }else if(mode==='import-during-progress-write'){
+          assert.deepEqual(events,['county-write','tracking-after-commit']);
+          assert.match(message,/Kontroller vegene i Fremdrift/);
+        }else{
+          assert.deepEqual(events,['county-write','tracking-after-commit','map']);
+          assert.match(message,/kunne ikke bekreftes/);
+        }
       }else{
         assert.equal(installed,old);
         assert.deepEqual(events,mode==='county-quota'?['county-write']:[]);
@@ -98,9 +134,24 @@ function simulate(mode) {
   `, context);
 }
 
-for (const mode of ['success','network','tile-quota','county-quota','cancel','filters']) {
+for (const mode of ['success','hide','network','tile-quota','county-quota','cancel','filters',
+  'filter-during-commit','import-during-commit','import-during-progress-write','progress-quota']) {
   test('County download and tracking commit order: '+mode, () => simulate(mode));
 }
+
+test('Restoring a snapshot invalidates road requests that started with the old log', async () => {
+  const context=downloadContext();
+  await vm.runInContext(`(async()=>{
+    loadIdbSnapshot=async()=>({ts:Date.now()});saveIdbSnapshot=async()=>{};
+    saveState=saveDirectionState=saveRouteLog=saveGeomCache=renderAllViews=()=>{};
+    flushProgressPersistence=async()=>true;
+    const before=_dataGeneration;
+    _pendingNvdbRefresh={};
+    assert.equal(await restoreFromIdbSnapshot('test'),true);
+    assert.equal(_dataGeneration,before+1);
+    assert.equal(_pendingNvdbRefresh,null);
+  })()`,context);
+});
 
 test('Downloading from FV view saves FV and FV-GSV together and keeps the driver’s filter', async () => {
   const segments = [[1,'K'],[101,'G'],[102,'G']].map(([delstrekning,trafikantgruppe]) => ({
@@ -128,7 +179,7 @@ test('Downloading from FV view saves FV and FV-GSV together and keeps the driver
       queueMicrotask(()=>tx.oncomplete());
       return tx;
     }});
-    saveGeomCache=()=>{};saveState=()=>{};flushPendingIdbWrites=async()=>{};
+    saveGeomCache=()=>{};saveState=()=>{};flushPendingIdbWrites=async()=>true;
     updateOfflineCacheInfo=async()=>{};
     await startOfflineDownload();
 

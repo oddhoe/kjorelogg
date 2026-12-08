@@ -63,7 +63,7 @@ if(!window.L){
 <p id="nsm-status-message">Åpne kartet for å lese sonedata.</p>
 <p id="nsm-status-details"></p>
 <div class="nsm-status-actions"><button id="nsm-retry" type="button" hidden>Prøv igjen</button><a href="https://registrering.sensor.nsm.cloudgis.no/" target="_blank" rel="noopener noreferrer">Åpne NSMs kart ↗</a><button id="nsm-close" type="button">Lukk</button></div>
-</div></details><div id="map-container"></div><div class="map-tools"><button class="map-tool-btn" id="fit-map-btn">🎯 Tilpass kart</button></div></div><div class="content" id="tab-progress"><div class="progress-filter" id="progress-filter-box"><div class="progress-mobile-summary" aria-label="Fremdrift hurtigvalg"><button class="pf-btn pf-quick" id="progress-filter-toggle" type="button" aria-expanded="false">⚙ Filter</button> <button class="pf-btn pf-quick" id="progress-show-all-btn-mobile" type="button">Vis alt</button> <button class="pf-btn" id="progress-report-btn-mobile" type="button" disabled="disabled">PDF</button> <span class="progress-summary-chip" id="progress-filter-summary">Alt · Alle fylker · ingen PDF</span></div><div class="progress-controls" id="progress-controls"><label>Periode <select id="progress-range"><option value="all">Alt</option><option value="today">I dag</option><option value="7">Siste 7 dager</option><option value="14">Siste 14 dager</option><option value="month">Inneværende måned</option></select></label> <label>Fylke <select id="progress-fylke"><option value="">Alle fylker</option><option value="__unknown">Ukjent/uten fylke</option><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></label> <label>Rapport <select id="progress-report-kind"><option value="">Velg rapport</option><option value="day">Dagsrapport PDF</option><option value="week">Ukerapport PDF</option><option value="month">Månedsrapport PDF</option></select></label> <button class="pf-btn" id="progress-report-btn" type="button" disabled="disabled">Lag PDF</button> <button class="pf-btn pf-quick" id="progress-show-all-btn" type="button">Vis alt</button> <button class="pf-btn" id="progress-toggle-missing-btn" type="button" title="Vis ikke-kjørte veger som røde linjer">🔴 Vis ikke-kjørt</button> <button class="pf-btn pf-quick" id="progress-toggle-asphalt-btn" type="button" title="Vis eller skjul asfaltplan/dekkeplan i fremdriftskartet">🛣 Asfaltplan PÅ</button> <label><input type="checkbox" id="asphalt-ready"> Klar for målebil</label> <button class="pf-btn" id="export-asphalt-runs">Eksporter målebil-CSV</button> <button class="pf-btn" id="progress-load-fylke-btn" type="button" title="Last hele vegnettet for valgt fylke">📥 Last fylkets vegnett</button> <button class="pf-btn" id="progress-repair-fylke-btn" type="button" title="Slår opp fylke mot Geonorge for importert fremdrift">🧭 Korriger fylke</button></div><div class="progress-report-status" id="progress-report-status">Velg rapporttype for å aktivere PDF.</div></div><div id="progress-stats"></div><div id="progress-map-container"></div><div class="map-tools"><button class="map-tool-btn" id="fit-progress-btn">🎯 Tilpass kart</button></div></div></div><div id="offline-modal" class="hidden"><div class="offline-box"><div class="offline-title">📥 Last ned vegnett offline</div><div class="offline-sub">Laster rutenett av tiles. Bruk på wifi!</div><div class="offline-row"><label>Fylke</label> <select id="dl-fylke"><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15" selected="selected">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></div><div class="offline-row"><label>Tile-rad.</label> <select id="dl-radius"><option value="5">5 km (tett KV)</option><option value="10" selected="selected">10 km</option><option value="15">15 km</option><option value="20">20 km</option><option value="30">30 km</option><option value="40">40 km</option><option value="50">50 km</option></select></div><div class="offline-prog-wrap"><div class="offline-prog-fill" id="dl-prog"></div></div><div class="offline-status" id="dl-status">Klar</div><div class="offline-btns"><button class="offline-btn-start" id="dl-start">Last ned</button> <button class="offline-btn-close" id="dl-close">Lukk</button></div><div class="offline-btns" style="margin-top:8px"><button class="offline-btn-close" id="dl-clear" style="flex:1;background:#3a1a1a;color:#ffb8b8;border:1px solid #5a2a2a">🗑 Slett cache for dette fylket</button></div><div class="offline-cache-info" id="dl-cache-info"></div></div></div><script>'use strict';
+</div></details><div id="map-container"></div><div class="map-tools"><button class="map-tool-btn" id="fit-map-btn">🎯 Tilpass kart</button></div></div><div class="content" id="tab-progress"><div class="progress-filter" id="progress-filter-box"><div class="progress-mobile-summary" aria-label="Fremdrift hurtigvalg"><button class="pf-btn pf-quick" id="progress-filter-toggle" type="button" aria-expanded="false">⚙ Filter</button> <button class="pf-btn pf-quick" id="progress-show-all-btn-mobile" type="button">Vis alt</button> <button class="pf-btn" id="progress-report-btn-mobile" type="button" disabled="disabled">PDF</button> <span class="progress-summary-chip" id="progress-filter-summary">Alt · Alle fylker · ingen PDF</span></div><div class="progress-controls" id="progress-controls"><label>Periode <select id="progress-range"><option value="all">Alt</option><option value="today">I dag</option><option value="7">Siste 7 dager</option><option value="14">Siste 14 dager</option><option value="month">Inneværende måned</option></select></label> <label>Fylke <select id="progress-fylke"><option value="">Alle fylker</option><option value="__unknown">Ukjent/uten fylke</option><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></label> <label>Rapport <select id="progress-report-kind"><option value="">Velg rapport</option><option value="day">Dagsrapport PDF</option><option value="week">Ukerapport PDF</option><option value="month">Månedsrapport PDF</option></select></label> <button class="pf-btn" id="progress-report-btn" type="button" disabled="disabled">Lag PDF</button> <button class="pf-btn pf-quick" id="progress-show-all-btn" type="button">Vis alt</button> <button class="pf-btn" id="progress-toggle-missing-btn" type="button" title="Vis ikke-kjørte veger som røde linjer">🔴 Vis ikke-kjørt</button> <button class="pf-btn pf-quick" id="progress-toggle-asphalt-btn" type="button" title="Vis eller skjul asfaltplan/dekkeplan i fremdriftskartet">🛣 Asfaltplan PÅ</button> <label><input type="checkbox" id="asphalt-ready"> Klar for målebil</label> <button class="pf-btn" id="export-asphalt-runs">Eksporter målebil-CSV</button> <button class="pf-btn" id="progress-load-fylke-btn" type="button" title="Last hele vegnettet for valgt fylke">📥 Last fylkets vegnett</button> <button class="pf-btn" id="progress-repair-fylke-btn" type="button" title="Slår opp fylke mot Geonorge for importert fremdrift">🧭 Korriger fylke</button></div><div class="progress-report-status" id="progress-report-status">Velg rapporttype for å aktivere PDF.</div></div><div id="progress-stats"></div><div id="progress-map-container"></div><div class="map-tools"><button class="map-tool-btn" id="fit-progress-btn">🎯 Tilpass kart</button></div></div></div><div id="offline-modal" class="hidden"><div class="offline-box"><div class="offline-title">📥 Last ned vegnett offline</div><div class="offline-sub">Laster rutenett av tiles. Bruk på wifi!</div><div class="offline-row"><label>Fylke</label> <select id="dl-fylke"><option value="31">Østfold</option><option value="32">Akershus</option><option value="3">Oslo</option><option value="33">Buskerud</option><option value="34">Innlandet</option><option value="39">Vestfold</option><option value="40">Telemark</option><option value="42">Agder</option><option value="11">Rogaland</option><option value="46">Vestland</option><option value="15" selected="selected">Møre og Romsdal</option><option value="50">Trøndelag</option><option value="18">Nordland</option><option value="55">Troms</option><option value="56">Finnmark</option></select></div><div class="offline-row"><label>Tile-rad.</label> <select id="dl-radius"><option value="5">5 km (tett KV)</option><option value="10" selected="selected">10 km</option><option value="15">15 km</option><option value="20">20 km</option><option value="30">30 km</option><option value="40">40 km</option><option value="50">50 km</option></select></div><div class="offline-prog-wrap"><div class="offline-prog-fill" id="dl-prog"></div></div><div class="offline-status" id="dl-status" role="status">Klar</div><div class="offline-btns"><button class="offline-btn-start" id="dl-start">Last ned</button> <button class="offline-btn-close" id="dl-close">Lukk</button></div><div class="offline-btns" style="margin-top:8px"><button class="offline-btn-close" id="dl-clear" style="flex:1;background:#3a1a1a;color:#ffb8b8;border:1px solid #5a2a2a">🗑 Slett cache for dette fylket</button></div><div class="offline-cache-info" id="dl-cache-info"></div><button class="offline-btn-start" id="dl-reuse" type="button" hidden>Legg til manglende veger fra fylkespakken</button></div></div><script>'use strict';
 
 /* ───────────────────── KONFIG ───────────────────── */
 const NVDB='https://nvdbapiles.atlas.vegvesen.no';
@@ -2284,6 +2284,7 @@ async function restoreFromIdbSnapshot(key){
  const snap=await loadIdbSnapshot(key);
  if(!snap){setMessage('Snapshot ikke funnet: '+key,'error');return false}
  await saveIdbSnapshot('pre-restore',true);
+ ++_dataGeneration;_pendingNvdbRefresh=null;
  if(snap.state){applyStatusStateObject(snap.state)}
  if(snap.directionState&&typeof snap.directionState==='object')directionState=snap.directionState;
   if(snap.routeLog&&typeof snap.routeLog==='object')routeLog=normalizeRouteLog(snap.routeLog);
@@ -5682,12 +5683,15 @@ function networkWarningText(){
  return type.includes('cellular')||/[2345]g/.test(type)?'\n\nDet ser ut som du ikke er på WiFi akkurat nå.':'';
 }
 async function startOfflineDownload(){
+ if(_countyPackageRecoveryInProgress)return;
  if(_downloadInProgress){
   const button=document.getElementById('dl-start');
   if(!button.disabled){dlAbort=true;button.textContent='Avbryter …'}
   return;
  }
  if(!HAS_INDEXED_DB){setMessage('Offline-cache er ikke tilgjengelig her.','notice');return}
+ const status=document.getElementById('dl-status');
+ if(_importBusy){status.textContent='Vent til importen av fremdriftsloggen er ferdig.';return}
  updateOfflineDialogLabels();
  const fylkeNr=document.getElementById('dl-fylke').value,tileRad=parseInt(document.getElementById('dl-radius').value)||10,tiles=generateTileGrid(fylkeNr,tileRad),name=fylkeName(fylkeNr)||`fylke ${fylkeNr}`;
  const packageKeys=countyDownloadFilterKeys();
@@ -5696,14 +5700,17 @@ async function startOfflineDownload(){
  if(!confirm(`Laste ned vegnett for hele ${name}?\n\nDette kan ta litt tid og bruke mye data. WiFi er anbefalt. Appen lagrer én fylkes-cache og varsler om oppdatering etter 14 dager.${networkWarningText()}`))return;
  dlAbort=false;
  _downloadInProgress=true;
- const btn=document.getElementById('dl-start');btn.textContent='⛔ Avbryt';
- const controls=[...document.querySelectorAll('.cat-chip,.cat-mini,.kgsv-langs-btn,#btn-sideanlegg,#btn-ramper,#dl-fylke,#dl-radius,#dl-clear')];
+ const btn=document.getElementById('dl-start'),close=document.getElementById('dl-close');
+ btn.textContent='⛔ Avbryt';close.textContent='Skjul';
+ const controls=[...document.querySelectorAll('.cat-chip,.cat-mini,.kgsv-langs-btn,#btn-sideanlegg,#btn-ramper,#dl-fylke,#dl-radius,#dl-clear,#dl-reuse')];
  const disabled=controls.map(el=>el.disabled);controls.forEach(el=>el.disabled=true);
  const groups=new Map(),carriageways=new Map(),generation=_dataGeneration,filters=roadFilterRevision;
  const contextChanged=()=>generation!==_dataGeneration||filters!==roadFilterRevision;
  let done=0,hits=0,failedTile=null;
  try{
- document.getElementById('dl-status').textContent=`Laster ${tiles.length} deler for ${name}…`;
+ document.getElementById('dl-prog').style.width='0%';
+ status.ariaBusy='true';
+ status.textContent=`Laster ${tiles.length} deler for ${name}…`;
  for(const[lat,lon]of tiles){
   if(dlAbort||contextChanged())break;
   let tileData=null;
@@ -5722,7 +5729,7 @@ async function startOfflineDownload(){
   addRoadsToMerge(groups,tileData,carriageways);
   hits+=tileData.length;
   document.getElementById('dl-prog').style.width=`${Math.round(done/tiles.length*100)}%`;
-  document.getElementById('dl-status').textContent=`${done}/${tiles.length} deler · ${hits} treff`;
+  status.textContent=`${done}/${tiles.length} deler · ${hits} treff`;
  }
  if(!dlAbort&&!contextChanged()&&!failedTile&&done===tiles.length){
   const countyData=finishRoadMerge(groups,carriageways);
@@ -5731,34 +5738,106 @@ async function startOfflineDownload(){
   btn.disabled=true;btn.textContent='Lagrer fylket …';
   const saved=await saveCountyCache(fylkeNr,countyData,{tiles:done,errors:0,tileRadiusKm:tileRad,complete:true},packageKeys);
   if(!saved)throw new Error('Fylkesnettet kunne ikke lagres. Kontroller ledig lagringsplass og prøv igjen.');
-  const reference=extraKvgsvReferenceCategory();
-  const referenceOnly=reference&&!settings.categoryFilter[reference+'GSV'];
-  const tracked=referenceOnly?countyData.filter(r=>r.kat!==reference):countyData;
-  const measuredCategories=referenceOnly?packageKeys.filter(key=>!key.startsWith(reference)):packageKeys;
-  const autoSkipped=contextChanged()?0:cacheGeomForTrackedRoads(tracked,{completeCounty:true,county:fylkeNr,categoryKeys:measuredCategories});
-  const gsvCount=countyData.reduce((count,r)=>count+Number(roadFilterKey(r).endsWith('GSV')),0);
-  document.getElementById('dl-status').textContent=`✅ ${name}: ${countyData.length} strekninger lagret som fylkes-cache · ${gsvCount} GSV${autoSkipped?' · '+autoSkipped+' ferjer satt til Kjøres ikke':''}`;
-  await flushPendingIdbWrites();
-  if(!contextChanged()&&typeof updateProgressMap==='function')try{updateProgressMap({force:true})}catch(e){}
+  const summary=`${name}: ${countyData.length} strekninger lagret som fylkes-cache`;
+  if(contextChanged()){
+   const retry=countyPilot?.id==='18'?'Velg riktig fylke og «Legg til manglende veger fra fylkespakken».':'Velg riktig fylke og start nedlastingen igjen.';
+   status.textContent=`${summary}. Loggen eller vegfilteret ble endret under lagring, så vegene ble ikke lagt til i fremdriften. ${retry}`;
+  }else{
+   const reference=extraKvgsvReferenceCategory();
+   const referenceOnly=reference&&!settings.categoryFilter[reference+'GSV'];
+   const tracked=referenceOnly?countyData.filter(r=>r.kat!==reference):countyData;
+   const measuredCategories=referenceOnly?packageKeys.filter(key=>!key.startsWith(reference)):packageKeys;
+   const autoSkipped=cacheGeomForTrackedRoads(tracked,{completeCounty:true,county:fylkeNr,categoryKeys:measuredCategories});
+   const persisted=await flushPendingIdbWrites();
+   if(contextChanged())status.textContent=`${summary}. Loggen eller vegfilteret ble endret. Kontroller vegene i Fremdrift før du deler loggen.`;
+   else if(!persisted)status.textContent=`${summary}. Lagring av fremdriften på enheten kunne ikke bekreftes. Behold appen åpen og eksporter en sikkerhetskopi.`;
+   else{
+    const gsvCount=countyData.reduce((count,r)=>count+Number(roadFilterKey(r).endsWith('GSV')),0);
+    status.textContent=`✅ ${summary} · ${gsvCount} GSV${autoSkipped?' · '+autoSkipped+' ferjer satt til Kjøres ikke':''}`;
+   }
+   if(!contextChanged()&&typeof updateProgressMap==='function')try{updateProgressMap({force:true})}catch(e){}
+  }
  }else if(failedTile){
-  document.getElementById('dl-status').textContent=`Del ${done+1} av ${tiles.length} feilet (${failedTile}). Tidligere fylkes-cache er beholdt. Prøv nedlastingen igjen.`;
+  status.textContent=`Del ${done+1} av ${tiles.length} feilet (${failedTile}). Tidligere fylkes-cache er beholdt. Prøv nedlastingen igjen.`;
  }else{
-  document.getElementById('dl-status').textContent=`Avbrutt etter ${done}/${tiles.length} deler. Tidligere fylkes-cache er beholdt.`;
+  status.textContent=`Avbrutt etter ${done}/${tiles.length} deler. Tidligere fylkes-cache er beholdt.`;
  }
  await updateOfflineCacheInfo();
- }catch(e){console.warn('Fylkesnedlasting feilet',e);document.getElementById('dl-status').textContent=e?.message||'Nedlastingen feilet'}
- finally{_downloadInProgress=false;btn.disabled=false;btn.textContent='Last ned fylke';controls.forEach((el,i)=>el.disabled=disabled[i])}
+ }catch(e){console.warn('Fylkesnedlasting feilet',e);status.textContent=e?.message||'Nedlastingen feilet'}
+ finally{_downloadInProgress=false;btn.disabled=false;btn.textContent='Last ned fylke';close.textContent='Lukk';status.ariaBusy='false';controls.forEach((el,i)=>el.disabled=disabled[i])}
+}
+let _countyPackageRecoveryInProgress=false;
+function canReuseCountyPackage(f,meta,ts){
+ return countyPilot?.id==='18'&&f===countyPilot.id&&currentCountyMeta(meta)&&
+  Number.isFinite(ts)&&Date.now()-ts<=COUNTY_CACHE_TTL_MS&&
+  activeRoadFilterKeys().every(key=>Object.hasOwn(meta.categoryCounts,key))&&
+  Object.keys(settings.categoryFilter).some(key=>settings.categoryFilter[key]&&meta.categoryCounts[key]>0);
+}
+async function addMissingCountyRoads(){
+ const f=document.getElementById('dl-fylke').value,status=document.getElementById('dl-status');
+ if(countyPilot?.id!=='18'||f!==countyPilot.id||_downloadInProgress||_importBusy||_countyPackageRecoveryInProgress)return;
+ const generation=_dataGeneration,filters=roadFilterRevision;
+ _countyPackageRecoveryInProgress=true;
+ const controls=['dl-reuse','dl-start','dl-clear','dl-fylke'].map(id=>document.getElementById(id));
+ const disabled=controls.map(el=>el.disabled);controls.forEach(el=>el.disabled=true);
+ try{
+  status.textContent='Leser den lokale fylkespakken …';
+  const hit=await loadCountyCache(f,{allowStale:false});
+  if(generation!==_dataGeneration||filters!==roadFilterRevision||_importBusy||document.getElementById('dl-fylke').value!==f){
+   status.textContent='Fylke, vegfilter eller logg ble endret. Velg fylkespakken på nytt.';return;
+  }
+  if(!hit||!canReuseCountyPackage(f,hit.meta,hit.ts)){
+   status.textContent='Last ned fylkets vegnett for de valgte vegkategoriene.';return;
+  }
+  let added=0;
+  const newFerries=[];
+  for(const source of hit.data){
+   if(!source?.key||!roadPassesSelectedDownloadCategory(source)||source.retiredFromNetwork||isAsphaltProgressKey(source.key))continue;
+   if(!Array.isArray(source.parts)||!source.parts.every(Array.isArray)||
+    !source.parts.some(part=>part.some((point,i)=>i>0&&isVLL(point)&&isVLL(part[i-1]))))continue;
+   const county=normalizeFylkeId(source.fylke||fylkeIdFromKommuneNr(source.kommune));
+   if(county&&county!==f)continue;
+   const road=roadForStoredMeasurements(source);
+   if(Object.hasOwn(geomCache,road.key)||deletedGeomKeys.has(road.key)||deletedGeomKeys.has(source.key))continue;
+   if(mergeRoadIntoGeomCache(road)){
+    added++;
+    if(isFerryRoad(road)&&!hasStoredRoadMeasurements(road.key))newFerries.push(road);
+   }
+  }
+  if(!added){
+   status.textContent='Ingen manglende veger å legge til for valgte vegkategorier.';return;
+  }
+  const ferries=applyAutomaticFerrySkips(newFerries,{save:false});
+  saveGeomCache();
+  if(ferries.marked)saveState();
+  const saved=await flushPendingIdbWrites();
+  if(generation!==_dataGeneration||_importBusy){
+   status.textContent='Loggen ble endret under lagring. Kontroller fremdriften i den gjeldende loggen.';return;
+  }
+  status.textContent=saved
+   ?added+' strekninger lagt til i lokal fremdrift. Velg «Lagre fylkeslogg i Nordland» for å dele dem.'
+   :added+' strekninger lagt til i denne fanen. Lokal lagring kunne ikke bekreftes. Behold fanen åpen og eksporter en sikkerhetskopi.';
+  if(progressMap)try{updateProgressMap({force:true})}catch(e){console.warn('Kunne ikke oppdatere fremdriftskartet',e)}
+ }catch(e){
+  status.textContent='Kunne ikke legge til vegene fra fylkespakken. '+(e?.message||e);
+ }finally{
+  _countyPackageRecoveryInProgress=false;
+  controls.forEach((el,i)=>el.disabled=disabled[i]);
+ }
 }
 let _countyInfoRequest=0;
 async function updateOfflineCacheInfo(){
  const request=++_countyInfoRequest;
  updateOfflineDialogLabels();
  const info=document.getElementById('dl-cache-info'),btn=document.getElementById('btn-offline');
+ const reuse=document.getElementById('dl-reuse');
+ if(reuse)reuse.hidden=true;
  if(!HAS_INDEXED_DB){if(info)info.textContent='IndexedDB er ikke tilgjengelig';if(btn)btn.textContent='💾 Offline utilgj.';return}
  const f=document.getElementById('dl-fylke')?.value||document.getElementById('fylke')?.value||countyPilot?.id||'15';
  const name=fylkeName(f)||`Fylke ${f}`,filter=activeCategoryText();
  const [count,meta]=await Promise.all([countTilesByFylke(f),getCountyCacheMeta(f)]);
  if(request!==_countyInfoRequest)return;
+ if(reuse)reuse.hidden=!canReuseCountyPackage(f,meta,meta?.ts);
  let detail,action;
  if(currentCountyMeta(meta)){
   const age=Date.now()-meta.ts,days=Math.max(0,Math.floor(age/86400000));
@@ -5820,8 +5899,9 @@ document.getElementById('table-clear-selection').addEventListener('click',()=>{s
 document.getElementById('table-set-done').addEventListener('click',async()=>{const keys=[...selectedTableKeys];if(!keys.length){setMessage('Ingen rader valgt i tabellen.','notice');return}for(const k of keys)setRoadDoneFull(k);await flushProgressPersistence();renderAllViews();setMessage(`${keys.length} strekninger satt til ferdig og lagret. Hele strekningen markeres som manuell fallback.`,'success')});
 document.getElementById('table-set-skip')?.addEventListener('click',async()=>{const keys=[...selectedTableKeys];if(!keys.length){setMessage('Ingen rader valgt i tabellen.','notice');return}for(const k of keys)setRoadSkipFromTable(k);await flushProgressPersistence();renderAllViews();setMessage(`${keys.length} strekninger satt til kjøres ikke og lagret.`,'success')});
 document.getElementById('btn-offline').addEventListener('click',async()=>{closeMenu();if(!HAS_INDEXED_DB){setMessage('Offline-cache er ikke tilgjengelig.','notice');return}document.getElementById('offline-modal').classList.remove('hidden');await updateOfflineCacheInfo()});
-document.getElementById('dl-close').addEventListener('click',()=>{if(!document.getElementById('dl-start').disabled)dlAbort=true;document.getElementById('offline-modal').classList.add('hidden')});
+document.getElementById('dl-close').addEventListener('click',()=>document.getElementById('offline-modal').classList.add('hidden'));
 document.getElementById('dl-clear').addEventListener('click',async()=>{
+ if(_downloadInProgress||_countyPackageRecoveryInProgress)return;
  const f=document.getElementById('dl-fylke').value;
  if(!confirm(`Slette all offline-cache for fylke ${f}?`))return;
  try{
@@ -5832,6 +5912,7 @@ document.getElementById('dl-clear').addEventListener('click',async()=>{
  }catch(e){document.getElementById('dl-status').textContent='Kunne ikke slette fylkescachen: '+(e?.message||e)}
 });
 document.getElementById('dl-start').addEventListener('click',startOfflineDownload);
+document.getElementById('dl-reuse')?.addEventListener('click',addMissingCountyRoads);
 document.getElementById('dl-fylke').addEventListener('change',updateOfflineCacheInfo);
 document.getElementById('btn-offlinemode').addEventListener('click',function(){
  offlineMode=!offlineMode;settings.offlineMode=offlineMode;saveSettings();
@@ -5950,6 +6031,8 @@ document.getElementById('progress-toggle-asphalt-btn')?.addEventListener('click'
 });
 
 document.getElementById('progress-load-fylke-btn')?.addEventListener('click',function(){
+ // A reopened dialog keeps the county for the operation already in progress.
+ if(_downloadInProgress||_countyPackageRecoveryInProgress){document.getElementById('offline-modal').classList.remove('hidden');return}
  const fylkeId=getProgressFylkeId();
  if(!fylkeId||fylkeId==='__unknown'){
   setMessage('Velg eit konkret fylke i Fylke-dropdown først.','notice');
