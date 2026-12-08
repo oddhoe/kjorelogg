@@ -26,6 +26,7 @@ function profileTest(scenario) {
             }
             return {
               getAllKeys:({lower,upper})=>request([...payloads.keys()].filter(k=>k>=lower&&k<=upper)),
+              count:key=>request(Number(payloads.has(key))),
               get(key){
                 if(name===IDB_META_STORE)return request(metadata.get(key));
                 geometryReads.push(key);
@@ -95,4 +96,14 @@ test('An empty subgroup in a complete paired package is legitimate',()=>profileT
   const f=seed(F,{categoryCounts:{F:2,FGSV:0}});
   settings.categoryFilter={FGSV:true};
   assert.equal(await preferredCountyCacheKey('15'),f);
+`));
+
+test('Paired FV fetch can use a complete package even when the ordinary view prefers a resident FV-only package',()=>profileTest(`
+  const single=seed(['F'],{},'18'),paired=seed(F,{},'18');
+  assert.equal((await loadCountyCache('18')).key,single);
+  const required=withPairedCountyRoadFilters(activeRoadFilterKeys());
+  assert.equal((await getCountyCacheMeta('18',null,required)).cat,'F-FGSV');
+  assert.deepEqual(geometryReads,[single]);
+  assert.equal((await loadCountyCache('18',{allowStale:false,keys:required})).key,paired);
+  assert.equal(await preferredCountyCacheKey('18'),single);
 `));

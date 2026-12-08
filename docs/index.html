@@ -223,6 +223,11 @@ function activeRoadFilterKeys(){
  const cf=settings.categoryFilter,ref=extraKvgsvReferenceCategory();
  return ['E','EGSV','R','RGSV','F','FGSV','K','KGSV'].filter(k=>cf[k]||k===ref);
 }
+function withPairedCountyRoadFilters(keys=Object.keys(DEFAULT_CATEGORY_FILTER).filter(key=>settings.categoryFilter[key])){
+ // FV used only as a reference for KV-GSV is not a request to track county roads.
+ if(!settings.categoryFilter.F&&!settings.categoryFilter.FGSV)return keys;
+ return Object.keys(DEFAULT_CATEGORY_FILTER).filter(key=>key==='F'||key==='FGSV'||keys.includes(key));
+}
 function countyDownloadFilterKeys(){
  const selected=activeRoadFilterKeys();
  return ['E','R','F','K'].filter(k=>selected.includes(k)||selected.includes(k+'GSV')).flatMap(k=>[k,k+'GSV']);
@@ -1742,7 +1747,7 @@ function unpackProgressTracks(encoded){
  }
  return {...value,snap:{...value.snap,routeLog:routes}};
 }
-function roadTileForArea(lat,lon,radiusKm,fylke,keys=activeRoadFilterKeys()){
+function roadTileForArea(lat,lon,radiusKm,fylke,keys=withPairedCountyRoadFilters(activeRoadFilterKeys())){
  // Navnet og NVDB-utsnittet skal beskrive samme område for alle posisjoner i ruten.
  const stepKm=Math.min(2,radiusKm/5),step=stepKm/111.32;
  const row=Math.round(lat/step),col=Math.round(lon/step);
@@ -1769,8 +1774,8 @@ function rememberCountyCache(key,payload){
 }
 async function loadTile(key,maxAgeMs=30*24*3600*1000){if(!HAS_INDEXED_DB)return null;try{const db=await openIDB();return await new Promise(res=>{const req=db.transaction(IDB_STORE,'readonly').objectStore(IDB_STORE).get(key);req.onsuccess=()=>{const o=req.result;if(!o||!Array.isArray(o.data))return res(null);if(Date.now()-o.ts>maxAgeMs)return res(null);res(o.data)};req.onerror=()=>res(null)})}catch(e){return null}}
 function activeCountyCacheKey(f,keys=activeRoadFilterKeys()){const cat=keys.join('-')||'none';const sa=settings.includeSideanlegg?'s':'';const rm=settings.includeRamper?'r':'';return`nvdb_county_v${ROAD_TILE_SCHEMA}_f${f||'0'}_c${cat}${sa}${rm}`}
-async function countyCacheChoices(f){
- const selected=activeRoadFilterKeys(),exact=activeCountyCacheKey(f,selected);
+async function countyCacheChoices(f,selected=activeRoadFilterKeys()){
+ const exact=activeCountyCacheKey(f,selected);
  if(!HAS_INDEXED_DB||!f||!selected.length)return [exact];
  const prefix=`nvdb_county_v${ROAD_TILE_SCHEMA}_f${f}_c`,flags=(settings.includeSideanlegg?'s':'')+(settings.includeRamper?'r':'');
  const resident=_countyCacheMem.get(exact);
@@ -1802,7 +1807,7 @@ async function countyCacheChoices(f){
   return result;
  }catch(e){return [exact]}
 }
-async function preferredCountyCacheKey(f){return (await countyCacheChoices(f))[0]}
+async function preferredCountyCacheKey(f,keys=activeRoadFilterKeys()){return (await countyCacheChoices(f,keys))[0]}
 async function saveCountyCache(f,data,meta={},keys=activeRoadFilterKeys()){
  if(!HAS_INDEXED_DB||!f||!Array.isArray(data)||!data.length||meta.complete===false||Number(meta.errors)>0)return false;
  const categoryCounts=Object.fromEntries(keys.map(k=>[k,0]));
@@ -1827,9 +1832,9 @@ async function saveCountyCache(f,data,meta={},keys=activeRoadFilterKeys()){
   return true;
  }catch(e){console.warn('Kunne ikke lagre fylkes-cache',e);return false}
 }
-async function loadCountyCache(f,{allowStale=true,key=null}={}){
+async function loadCountyCache(f,{allowStale=true,key=null,keys=activeRoadFilterKeys()}={}){
  if(!HAS_INDEXED_DB||!f)return null;
- const exact=activeCountyCacheKey(f),choices=key?[key]:await countyCacheChoices(f);
+ const exact=activeCountyCacheKey(f,keys),choices=key?[key]:await countyCacheChoices(f,keys);
  let legacy=null;
  for(const candidate of choices){
   let payload=_countyCacheMem.get(candidate);
@@ -1854,9 +1859,9 @@ async function loadCountyCache(f,{allowStale=true,key=null}={}){
  }
  return legacy;
 }
-async function getCountyCacheMeta(f,key=null){
+async function getCountyCacheMeta(f,key=null,keys=activeRoadFilterKeys()){
  if(!HAS_INDEXED_DB||!f)return null;
- if(!key)key=await preferredCountyCacheKey(f);
+ if(!key)key=await preferredCountyCacheKey(f,keys);
  // Old progress backups sometimes contained metadata without the corresponding road package.
  // Verify the key in the same readonly transaction without cloning the whole county.
  try{
@@ -1891,12 +1896,11 @@ function maybeWarnCountyCacheUpdate(f,hit){
  const msg=hit?`Vegnettet for ${name} bør oppdateres. Last ned fylkets vegnett på WiFi.`:`Ingen samlet fylkes-cache for ${name}. Last ned fylkets vegnett på WiFi for raskere oppstart og mindre mobildata.`;
  setMessage(msg,'notice');
 }
-async function loadCountyRoadsForArea(lat,lon,radiusKm,f){
- const hit=await loadCountyCache(f,{allowStale:true});
+async function loadCountyRoadsForArea(lat,lon,radiusKm,f,keys=activeRoadFilterKeys()){
+ const hit=await loadCountyCache(f,{allowStale:true,keys});
  if(!hit||!hit.data.length||hit.meta?.roadModel!==ROAD_MODEL_VERSION)return null;
  const bounds=searchRadiusBounds(lat,lon,radiusKm);
  const candidates=await countyRoadCandidates(hit.data,bounds);
- const selected=activeRoadFilterKeys();
  const area=[];
  let sliceStart=Date.now();
  for(const road of candidates){
@@ -1904,7 +1908,7 @@ async function loadCountyRoadsForArea(lat,lon,radiusKm,f){
    await new Promise(resolve=>setTimeout(resolve,0));
    sliceStart=Date.now();
   }
-  if(selected.includes(roadFilterKey(road)))addRoadToRadiusView(area,road,lat,lon,radiusKm,bounds);
+  if(keys.includes(roadFilterKey(road)))addRoadToRadiusView(area,road,lat,lon,radiusKm,bounds);
  }
  return {...hit,area};
 }
@@ -5515,10 +5519,18 @@ async function updateFromCenter(force=false,centerLat=null,centerLon=null){
  const generation=_dataGeneration,filterRevision=roadFilterRevision;
  nvdbLoading=true;document.getElementById('road-list').innerHTML='<div class="loading">Laster vegnett…</div>';setMessage(c.manual?'Laster vegnett rundt manuell markør…':(denseCityRule?`${denseCityRule.name}: tett vegnett, radius satt til ${DENSE_CITY_RADIUS_LIMIT_KM} km for komplett lasting.`:''));
  try{
-  const tile=roadTileForArea(lat,lon,radius,fylkeNr);
-  let countyHit=fylkeNr?await loadCountyRoadsForArea(lat,lon,radius,fylkeNr):null;
+  const selectedKeys=activeRoadFilterKeys(),downloadKeys=withPairedCountyRoadFilters(selectedKeys);
+  const tile=roadTileForArea(lat,lon,radius,fylkeNr,downloadKeys);
+  let countyHit=fylkeNr?await loadCountyRoadsForArea(lat,lon,radius,fylkeNr,downloadKeys):null;
   const cachedRoads=countyHit?null:await loadTile(tile.key);
+  // An older single-category cache can supply that view offline, but cannot be saved under the paired key.
+  const previousRoads=async()=>{
+   if(cachedRoads||selectedKeys.length===downloadKeys.length)return cachedRoads;
+   countyHit=fylkeNr?await loadCountyRoadsForArea(lat,lon,radius,fylkeNr,selectedKeys):null;
+   return countyHit?countyHit.data:loadTile(roadTileForArea(lat,lon,radius,fylkeNr,selectedKeys).key);
+  };
   let newRoads=countyHit?countyHit.data:(!force||offlineMode?cachedRoads:null);
+  if(!newRoads&&offlineMode)newRoads=await previousRoads();
   if(!newRoads){
    if(offlineMode){
     if(generation!==_dataGeneration||filterRevision!==roadFilterRevision)return;
@@ -5530,13 +5542,14 @@ async function updateFromCenter(force=false,centerLat=null,centerLon=null){
     renderAllViews();document.getElementById('road-list').innerHTML=`<div class="loading" style="color:#f9a825">${esc(msg)}</div>`;setMessage(msg,'notice');
     return;
    }
+   let fetched=false;
    for(let attempt=1;attempt<=3;attempt++){
     if(generation!==_dataGeneration||filterRevision!==roadFilterRevision)return;
-    try{newRoads=await loadRoadsAround(tile.lat,tile.lon,tile.radius,fylkeNr);break}
+    try{newRoads=await loadRoadsAround(tile.lat,tile.lon,tile.radius,fylkeNr,0,downloadKeys);fetched=true;break}
     catch(e){
      const status=parseInt((e.message||'').replace(/[^0-9]/g,''))||0,retry=status===0||status===429||(status>=500&&status<=599);
      if(!retry||attempt===3){
-      newRoads=cachedRoads;
+      newRoads=await previousRoads();
       if(!newRoads)throw e;
       setMessage('Live oppdatering feilet, viser sist lagrede data for området.','notice');
       break;
@@ -5545,12 +5558,14 @@ async function updateFromCenter(force=false,centerLat=null,centerLon=null){
     }
    }
    if(generation!==_dataGeneration||filterRevision!==roadFilterRevision)return;
-   if(!countyHit&&newRoads!==cachedRoads)await saveTile(tile.key,newRoads).catch(e=>setMessage('Vegnettet er hentet, men kunne ikke lagres offline: '+(e?.message||e),'error'));
+   if(fetched)await saveTile(tile.key,newRoads).catch(e=>setMessage('Vegnettet er hentet, men kunne ikke lagres offline: '+(e?.message||e),'error'));
   }
   if(generation!==_dataGeneration||filterRevision!==roadFilterRevision)return;
-  setAreaRoads(countyHit?countyHit.area:applySearchRadiusView(newRoads,lat,lon,radius));
+  const area=countyHit?countyHit.area:applySearchRadiusView(newRoads,lat,lon,radius);
+  setAreaRoads(filterFetchedRoadsByActiveCategories(area));
   // Ferjer må få status før neste GPS-punkt kan velge en ny aktiv veg.
-  cacheGeomForTrackedRoads(roads);
+  const trackedKeys=withPairedCountyRoadFilters();
+  cacheGeomForTrackedRoads(area.filter(r=>trackedKeys.includes(roadFilterKey(r))));
   updateDistancesAndActiveRoad();
   lastCenter=[lat,lon];lastCenterRadius=radius;lastCenterFylke=fylkeNr;
   renderAllViews();
@@ -5756,16 +5771,17 @@ async function updateOfflineCacheInfo(){
  if(!HAS_INDEXED_DB){if(info)info.textContent='IndexedDB er ikke tilgjengelig';if(btn)btn.textContent='💾 Offline utilgj.';return}
  const f=document.getElementById('dl-fylke')?.value||document.getElementById('fylke')?.value||'15';
  const name=fylkeName(f)||`Fylke ${f}`,filter=activeCategoryText();
- const [count,meta]=await Promise.all([countTilesByFylke(f),getCountyCacheMeta(f)]);
+ const packageKeys=withPairedCountyRoadFilters(activeRoadFilterKeys());
+ const [count,meta]=await Promise.all([countTilesByFylke(f),getCountyCacheMeta(f,null,packageKeys)]);
  if(request!==_countyInfoRequest)return;
  let detail,action;
  if(currentCountyMeta(meta)){
   const age=Date.now()-meta.ts,days=Math.max(0,Math.floor(age/86400000));
-  const selected=Object.keys(settings.categoryFilter).filter(key=>settings.categoryFilter[key]);
+  const selected=withPairedCountyRoadFilters();
   const byCategory=meta.categoryCounts||{};
   const counts=selected.map(key=>`${key.replace(/^([ERFK])/, '$1V').replace('GSV','-GSV')}: ${byCategory[key]??'ukjent'}`);
   detail=`${meta.count} strekninger totalt · ${counts.join(', ')}${settings.kvgsvLangsKat&&settings.categoryFilter.KGSV?' før langs-filter':''} · ${days} dager gammel`;
-  const hasMatch=selected.some(key=>byCategory[key]>0);
+  const hasMatch=selected.some(key=>settings.categoryFilter[key]&&byCategory[key]>0);
   action=age>COUNTY_CACHE_TTL_MS?'Oppdater vegnett':(hasMatch?'Fylkesnett lokalt':'Ingen treff i filteret');
  }else if(meta){
   detail=`Eldre eller ufullstendig pakke (${meta.count??'ukjent'} strekninger). Last ned fylket på nytt for å bruke kjøreveg og GSV.`;
@@ -5794,7 +5810,7 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>show
 document.getElementById('fit-map-btn').addEventListener('click',async()=>{await ensureLeafletReady();if(!map)initMap();if(map){safeInvalidate(map);updateMapOverlay(true)}});
 document.getElementById('fit-progress-btn').addEventListener('click',async()=>{await ensureLeafletReady();if(!progressMap)initProgressMap();if(progressMap){safeInvalidate(progressMap);updateProgressMap({fit:true})}});
 function refreshAfterCategoryChange(reload=true){
- if(reload)++roadFilterRevision;
+ if(reload){++roadFilterRevision;lastCenterRadius=null}
  if(_kvgsvReferenceRoads.length||extraKvgsvReferenceCategory()){
   setAreaRoads(filterFetchedRoadsByActiveCategories([...roads,..._kvgsvReferenceRoads]));
  }else invalidateKvgsvLangsCache();
@@ -5802,7 +5818,7 @@ function refreshAfterCategoryChange(reload=true){
  saveSettings();applySettingsToUI();renderAllViews();
  updateOfflineCacheInfo().catch(e=>console.warn('Kunne ikke lese fylkesstatus',e));
  const c=currentFetchCenter();
- if(reload&&c&&activeRoadFetchRefs())updateFromCenter(true,c.lat,c.lon);
+ if(reload&&c&&activeRoadFetchRefs())updateFromCenter(false,c.lat,c.lon);
 }
 document.querySelectorAll('.cat-chip').forEach(btn=>btn.addEventListener('click',()=>{const cat=btn.dataset.cat;settings.categoryFilter[cat]=!settings.categoryFilter[cat];btn.classList.toggle('active',settings.categoryFilter[cat]);refreshAfterCategoryChange()}));
 document.getElementById('cat-all').addEventListener('click',()=>{settings.categoryFilter={E:true,EGSV:true,R:true,RGSV:true,F:true,FGSV:true,K:true,KGSV:true};refreshAfterCategoryChange()});
