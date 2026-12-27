@@ -44,8 +44,8 @@ const Lade = (() => {
   }
   function parseSoc(frame) {
     for(const line of frame.toUpperCase().split(/[\r\n>]/)){
-      const m=line.replace(/\s+/g,'').match(/^7ED0562B046([0-9A-F]{4})(?:[0-9A-F]{2}){0,2}$/);
-      if(m && parseInt(m[1],16)<=1000) return parseInt(m[1],16)/10;
+      const m=line.replace(/\s+/g,'').match(/^7ED03415B([0-9A-F]{2})(?:[0-9A-F]{2}){0,4}$/);
+      if(m) return Math.round(parseInt(m[1],16)*100/255);
     }
     return null;
   }
@@ -57,7 +57,7 @@ const Lade = (() => {
   }
   function tomtom(p){return 'tomtomgo://x-callback-url/navigate?destination='+p.lat+','+p.lon;}
   function speed(mps){return Number.isFinite(mps) && mps>=0 ? Math.round(mps*3.6) : null;}
-  function photonPlaces(data, query='') {
+  function photonPlaces(data, query='', typed=false) {
     const countries={SE:'Sverige',NO:'Norge',DK:'Danmark'};
     const results=[],labels=new Set();
     const exactPlace=f=>f.properties?.osm_key==='place' && f.properties.name?.toLowerCase()===query.toLowerCase();
@@ -67,11 +67,14 @@ const Lade = (() => {
       const [lon,lat]=feature.geometry?.coordinates || [];
       if(!country || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const street=[p.street,p.housenumber].filter(Boolean).join(' ');
-      const name=street || p.name;
+      const namedPOI=p.name && p.osm_key && !['place','highway','boundary','building','addr:housenumber'].includes(p.osm_key);
+      const name=namedPOI && street && street!==p.name ? p.name+' · '+street : street || p.name;
       if(!name) continue;
       const label=[...new Set([name,p.city || p.district,p.county || p.state,country].filter(Boolean))].join(', ');
       if(labels.has(label)) continue;
-      labels.add(label);results.push({lat,lon,label});
+      labels.add(label);
+      const type=namedPOI?'Firma/sted':street || p.osm_key==='highway'?'Adresse':'Sted';
+      results.push(typed?{lat,lon,label,type}:{lat,lon,label});
       if(results.length===6) break;
     }
     return results;

@@ -59,6 +59,7 @@ small { display: block; margin: .35rem 0; color: var(--muted); font-size: .78rem
 .quick-actions { display: flex; align-items: center; gap: 6px; min-height: 45px; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
 .quick-actions::-webkit-scrollbar { display: none; }
 .quick-actions button, .quick-actions a { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-height: 33px; padding: 4px 11px; border: 1px solid #3e5050; background: #263535; color: #e1e9e4; border-radius: 22px; font-size: .795rem; font-weight: 610; text-decoration: none; }
+.quick-actions button[aria-pressed="true"] { border-color: currentColor; color: #9ce9c5; }
 .quick-actions .icon { width: 15px; height: 15px; }
 #activeLeg { color: var(--mint); border-color: #779d82; }
 body:not(:has(#result:not([hidden]))) :is(.to-stops,.to-hotels) { display: none; }

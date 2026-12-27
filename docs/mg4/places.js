@@ -177,7 +177,7 @@ const Places = (() => {
     setView('');
   }
 
-  return {mount, planned, close: () => closePanel?.()};
+  return {mount, planned, home: () => read().home, close: () => closePanel?.()};
 })();
 
 if (typeof module !== 'undefined') module.exports = Places;

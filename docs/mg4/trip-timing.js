@@ -5,7 +5,7 @@ const TripTiming = (() => {
   const maxDriveGap = 60000;
 
   function create() {
-    return {mode:'idle', lastAt:null, driveSpans:[], stopSince:null, drivingMs:0, stopMs:0, chargingMs:0, stopCount:0,
+    return {metres:0, lastPoint:null, mode:'idle', lastAt:null, driveSpans:[], stopSince:null, drivingMs:0, stopMs:0, chargingMs:0, stopCount:0,
       charging:false, marked:false, partialDriving:false, partialCharging:false, partialStops:false};
   }
 
@@ -16,7 +16,27 @@ const TripTiming = (() => {
     t.lastAt = now;
   }
 
+  function distance(t, lat, lon, time, accuracy) {
+    if(t.mode!=='driving' || ![lat,lon,time,accuracy].every(Number.isFinite) ||
+        Math.abs(lat)>90 || Math.abs(lon)>180 || accuracy<0 || accuracy>50)return;
+    const prev=t.lastPoint;
+    if(prev && time<=prev.time)return;
+    t.metres ??= 0;
+    t.hasDistanceFix=true;
+    if(prev && time-prev.time<=60000){
+      const rad=Math.PI/180;
+      const a=Math.sin((lat-prev.lat)*rad/2)**2+
+        Math.cos(prev.lat*rad)*Math.cos(lat*rad)*Math.sin((lon-prev.lon)*rad/2)**2;
+      const metres=12742000*Math.asin(Math.sqrt(Math.min(1,a)));
+      if(metres<Math.max(5,Math.min(prev.accuracy,accuracy)))return;
+      if(metres/(time-prev.time)*1000<=65)t.metres+=metres;
+      else t.partialDistance=true;
+    }else if(prev)t.partialDistance=true;
+    t.lastPoint={lat,lon,time,accuracy};
+  }
+
   function idle(t, now) {
+    t.lastPoint=null;
     if (t.mode === 'driving') {
       observe(t, now);
       // WebKit can receive a CarPlay arrival after the phone's clock resumed.
@@ -67,6 +87,7 @@ const TripTiming = (() => {
   function restore(state, now) {
     const t = state.timing;
     if (t) {
+      if(t.metres==null || t.mode==="driving")t.partialDistance=true;
       if (t.mode === 'driving') {
         // A restored trip waits for the driver to start guidance again. End at
         // the last saved observation, never at the time the app happened to reopen.
@@ -76,6 +97,7 @@ const TripTiming = (() => {
       return t;
     }
     const migrated = create();
+    migrated.partialDistance=true;
     migrated.partialDriving = Boolean(state.started || state.hasDriven || state.parked || state.pause || state.number > 1);
     if (state.parked || state.visited?.length) {
       migrated.partialCharging = true;
@@ -88,11 +110,11 @@ const TripTiming = (() => {
 
   function report(t, reason, destination, now) {
     idle(t, now);
-    return {reason, destination, drivingSeconds:t.drivingMs/1000, chargingSeconds:t.chargingMs/1000,
+    return {reason, destination, metres:t.hasDistanceFix?t.metres:null, partialDistance:t.partialDistance, drivingSeconds:t.drivingMs/1000, chargingSeconds:t.chargingMs/1000,
       stopSeconds:t.stopMs/1000, stopCount:t.stopCount, partialDriving:t.partialDriving,
       partialCharging:t.partialCharging, partialStops:t.partialStops};
   }
 
-  return {create, observe, idle, drive, park, toggleCharging, restore, report};
+  return {create, distance, observe, idle, drive, park, toggleCharging, restore, report};
 })();
 if (typeof module !== 'undefined') module.exports = TripTiming;

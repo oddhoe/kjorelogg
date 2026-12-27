@@ -2,7 +2,8 @@
 const Journey = (() => {
   let draft=false, checkpointSavedAt=0, roads=null;
   let state=null, revision=0, live=null, snapshot=null, preparing=false;
-  let plannedLegs=[], legSequence=0;
+  let plannedLegs=[], legSequence=0, retryDeparture=null, planningFailure='';
+  let routeProblemId=null;
   let obdTimer, lastPlanAt=0, externalNavigator=false;
   const reserve=10;
   const stationIndexVersion=3;
@@ -11,7 +12,8 @@ const Journey = (() => {
     if(state && !draft)TripMemory.write(state);
   }
   function clearRoute(){
-    live=null;snapshot=null;plannedLegs=[];
+    routeProblemId=null;
+    live=null;snapshot=null;plannedLegs=[];retryDeparture=null;planningFailure='';
     Cockpit.setPlan([],[]);Cockpit.setLeg([]);
     Driving.setLeg(null);DriveView.summary(null);
   }
@@ -92,7 +94,7 @@ const Journey = (() => {
     if(state.timing.mode!=='driving')state.timing.partialDriving=true;
     TripTiming.idle(state.timing,arrivalTime(timestamp));
     if(boundary && boundary.kind!=='final'){
-      state.pause={boundary,soc:freshObdSoc() ?? (validSoc(soc)?soc:snapshot.arrivalSoc)};
+      state.pause={id:'visit-'+id,boundary,soc:freshObdSoc() ?? (validSoc(soc)?soc:snapshot.arrivalSoc)};
       if(boundary.kind==='turn')state.phase='turn';
       state.hasDriven=true;state.started=false;state.leg=null;state.checkpoint=null;persist();
       revision++;roads=null;preparing=false;Driving.end();stopWatch();clearRoute();clearOverview();showPause();
@@ -110,7 +112,7 @@ const Journey = (() => {
       endTrip('arrived',snapshot.name);return true;
     }
     TripTiming.park(state.timing,now);
-    state.parked=snapshot.station;snapshot.parked=true;persist();Driving.setCharging?.(false);paint();
+    state.parked=snapshot.station;state.parkedId='charge-'+id;snapshot.parked=true;persist();Driving.setCharging?.(false);paint();
   }
   function addVisitEditor(box){
     if(!state.hasDriven && state.number<=1 && !state.relocated)return;
@@ -214,6 +216,8 @@ const Journey = (() => {
   }
   function showParked(){
     const station=state.parked;
+    if(!state.parkedId){state.parkedId='charge-'+Date.now()+'-'+Math.random().toString(36).slice(2);persist();}
+    if(!snapshot)Driving.showChargePause?.(Lade.stationName(station),state.parkedId,station.position);
     const box=panel('Ved ladestopp · '+Lade.stationName(station));
     const input=document.createElement('input');input.type='number';input.id='chargeDeparture';
     input.min=0;input.max=100;input.step='0.1';input.value=freshObdSoc() ?? state.departureSoc;
@@ -225,10 +229,40 @@ const Journey = (() => {
       button('Avslutt tur',finish));
     addVisitEditor(box);obdSample();Cockpit.showTrip();
   }
+  function leaveVisit(id,soc){
+    const pause=state?.pause;
+    if(!pause || pause.id!==id || preparing || !validSoc(soc))return false;
+    const boundary=pause.boundary;
+    leaveBoundary(boundary);state.detour=null;state.origin=boundary.to;state.number++;state.pause=null;
+    // A failed plan can be retried for this departure without advancing the visit a second time.
+    state.departureAction={kind:'visit',id,name:boundary.to.label};
+    state.soc=soc;state.itinerary=null;state.checkpoint=null;state.needsRoute=true;
+    state.stations=[];state.reference=null;setRouteReference(null);displayEndpoints();
+    el('soc').value=+soc.toFixed(1);Cockpit.updateSoc();persist();return prepare(true);
+  }
+  function continueVisitFromCar(data){
+    const id=data?.id;
+    if(typeof id!=='string' || !id || preparing)return false;
+    if(state?.pause?.id===id)return leaveVisit(id,freshObdSoc() ?? data.soc ?? state.pause.soc);
+    if(state?.departureAction?.kind==='visit' && state.departureAction.id===id && retryDeparture)return retryDeparture();
+    return false;
+  }
+  function endInterruptedFromCar(id){
+    if(typeof id!=='string' || id!==routeProblemId || !state || draft || preparing || snapshot)return false;
+    return finish();
+  }
+  function endVisitFromCar(id){
+    if(typeof id!=='string' || !id || preparing)return false;
+    if(state?.pause?.id!==id && !(state?.departureAction?.kind==='visit' && state.departureAction.id===id))return false;
+    return finish();
+  }
   function showPause(){
-    const {boundary,soc}=state.pause, turn=boundary.kind==='turn';
+    const pause=state.pause;
+    // Saved visits from older builds predate the CarPlay pause identifier.
+    if(!pause.id){pause.id=Date.now()+'-visit-'+Math.random().toString(36).slice(2);persist();}
+    const {id,boundary,soc}=pause, turn=boundary.kind==='turn';
     const box=panel('Fremme ved '+boundary.to.label);
-    Driving.showVisitPause?.(boundary.to.label);
+    Driving.showVisitPause?.(boundary.to.label,id);
     const field=document.createElement('input');field.type='number';field.required=true;field.min=0;field.max=100;field.step='any';
     field.value=freshObdSoc() ?? (validSoc(soc)?+soc.toFixed(1):'');
     const label=node('label',turn?'Batteri før retur (%)':'Batteri etter besøket (%)');label.append(field);
@@ -236,10 +270,7 @@ const Journey = (() => {
     box.append(node('p',(turn?'Retur til ':'Videre til ')+following.label),label,button(turn?'Start returen':'Fortsett etter besøket',()=>{
       const level=freshObdSoc() ?? field.valueAsNumber;
       if(!validSoc(level)){field.focus();field.reportValidity();return;}
-      leaveBoundary(boundary);state.detour=null;state.origin=boundary.to;state.number++;state.pause=null;
-      state.soc=level;state.itinerary=null;state.checkpoint=null;state.needsRoute=true;
-      state.stations=[];state.reference=null;setRouteReference(null);displayEndpoints();
-      el('soc').value=+level.toFixed(1);Cockpit.updateSoc();persist();prepare(true);
+      return leaveVisit(id,level);
     }),button('Avslutt tur',finish));
     addVisitEditor(box);Cockpit.showTrip();
   }
@@ -263,10 +294,23 @@ const Journey = (() => {
     const title=isOutbound()?'Tur/retur via '+state.destination.label:(state.phase==='back'?'Retur':'Etappe '+state.number)+' · '+state.destination.label;
     const box=panel(title);
     const waitText=Date.now()<retryAt?'Nytt forsøk tidligst kl. '+new Date(retryAt).toLocaleTimeString('nb-NO')+'.':'';
-    box.append(node('p',[message,waitText].filter(Boolean).join(' ')),button('Søk etter etappe på nytt',()=>{
-      if(Date.now()<retryAt){Cockpit.notice(waitText);return;}
+    const retryPlan=()=>{
+      if(Date.now()<retryAt){Cockpit.notice(waitText);return false;}
       return prepare(!reuseRoads,false,completeSegments);
-    }),button('Avslutt tur',finish));
+    };
+    planningFailure=[message,waitText].filter(Boolean).join(' ');
+    box.append(node('p',planningFailure),button('Søk etter etappe på nytt',retryPlan),button('Avslutt tur',finish));
+    if(state.departureAction){
+      retryDeparture=retryPlan;
+      const {kind,name,id,point}=state.departureAction;
+      if(kind==='charge')Driving.showChargePause?.(name,id,point,true);
+      else Driving.showVisitPause?.(name,id);
+    }else if(!draft && !snapshot){
+      // A saved trip can fail to restore before it publishes a leg to CarPlay.
+      routeProblemId='interrupted-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+      Driving.setLeg(null);
+      Driving.showRouteProblem?.(routeProblemId,planningFailure);
+    }
     Cockpit.showTrip();
   }
   function publishStatus(){
@@ -371,16 +415,33 @@ const Journey = (() => {
     if(active!==snapshot)return false;
     live=status;publishStatus();if(!el('trip').querySelector?.('.ontrip-visit[open]'))paint();return live.state==='available';
   }
-  async function startDriving(){
-    if(!snapshot || preparing)return false;
+  async function startDriving(stillWanted=()=>true,fromCar=false){
+    if(!snapshot || preparing || !stillWanted())return false;
     const active=snapshot;
     const invalid=invalidSetting();
-    if(invalid){Cockpit.reveal(invalid);invalid.reportValidity();return false;}
+    if(invalid){
+      if(!fromCar){Cockpit.reveal(invalid);invalid.reportValidity();}
+      return false;
+    }
     if(active.station && (!LegStatus.fresh(live) || live.state!=='available') && !await refresh())return false;
-    if(snapshot!==active)return false;
+    if(snapshot!==active || !stillWanted())return false;
     if(!state.parked)TripTiming.drive(state.timing,Date.now());
     state.started=true;state.hasDriven=true;externalNavigator=false;stopWatch();persist();
     return true;
+  }
+  // A CarPlay scene disconnect is not an explicit end or a new route calculation.
+  function suspendCarPlayDriving(id){
+    if(!state || snapshot?.id!==id || !state.started || state.parked || state.pause)return false;
+    if(state.timing.mode==='driving'){
+      TripTiming.idle(state.timing,state.timing.lastAt);
+      state.timing.partialDriving=true;state.timing.partialDistance=true;
+    }
+    persist();return true;
+  }
+  function resumeCarPlayDriving(id){
+    if(!state || snapshot?.id!==id || !state.started || !state.hasDriven || preparing || state.parked || state.pause)return false;
+    TripTiming.drive(state.timing,Date.now());
+    persist();return true;
   }
   function pauseDriving(){
     if(!state)return;
@@ -394,8 +455,15 @@ const Journey = (() => {
     const origin={lat:here.lat,lon:here.lon,label:'Min posisjon'};
     let reference=state.reference;
     try{RouteOptions.via(reference,origin,prior.target);}catch{reference=null;}
-    const road=await route(origin,prior.target,true,reference);
+    // Route from the current fix. Do not persist a transient heading in the saved trip.
+    const heading=Number.isFinite(here.heading) && here.heading>=0 && here.heading<=360 ?
+      Math.round(here.heading)%360 : undefined;
+    const road=await route(origin,prior.target,true,reference,heading);
     if(snapshot!==prior || v!==revision || !stillWanted())return false;
+    // Do not replace the session with a road snapped back to a distant point.
+    const firstPoint=road?.legs?.[0]?.points?.[0];
+    if(!firstPoint || !(Lade.distance(origin,{lat:firstPoint.latitude,lon:firstPoint.longitude})<=150))
+      throw Error('Ny kjørerute starter for langt fra bilen.');
     const startSoc=validSoc(soc)?soc:null;
     const [first,...rest]=plannedLegs;
     // Update road guidance even while energy is unknown or a longer detour needs new charging stops.
@@ -424,7 +492,7 @@ const Journey = (() => {
       try{RouteOptions.via(state.reference,here,remainingTargets()[0].to);}
       catch{clearReference();Cockpit.notice('Veivalget er beregnet på nytt fra din posisjon.');}
     }
-    if(state.parked){TripTiming.idle(state.timing,Date.now());Driving.setCharging?.(false);}
+    if(state.parked){delete state.parkedId;TripTiming.idle(state.timing,Date.now());Driving.setCharging?.(false);}
     stopWatch();state.checkpoint=null;state.detour=null;state.parked=null;state.relocated=true;state.origin={lat:here.lat,lon:here.lon,label:'Min posisjon'};state.soc=soc;
     state.needsRoute=true;state.leg=null;state.itinerary=null;persist();return prepare(true);
   }
@@ -440,6 +508,10 @@ const Journey = (() => {
       state.timing.partialDriving=true;
     }
     TripTiming.idle(state.timing,Date.now());Driving.setCharging?.(false);
+    // Share one departure across all retry attempts, including a reopened planner.
+    state.departureAction={kind:'charge',id:state.parkedId || 'charge-'+snapshot.id,
+      name:Lade.stationName(station),point:station.position};
+    delete state.parkedId;
     stopWatch();state.checkpoint=null;state.detour=null;state.parked=null;state.visited.push(stationKey(station));
     const boundary=state.leg?.boundary;
     if(boundary && boundary.kind!=='final')leaveBoundary(boundary);
@@ -447,6 +519,26 @@ const Journey = (() => {
     el('soc').value=+departure.toFixed(1);if(measured===null)manualSoc();Cockpit.updateSoc();
     state.number++;state.leg=null;state.itinerary=null;state.needsRoute=true;
     persist();return prepare(true);
+  }
+  function isParkedAction(id){
+    return typeof id==='string' && id.length>0 && !preparing && state?.parked && state.parkedId===id;
+  }
+  function isChargeRetry(id){
+    const action=state?.departureAction;
+    return typeof id==='string' && !preparing && action?.kind==='charge' && action.id===id;
+  }
+  function continueParkedFromCar(data){
+    const id=data?.id;
+    if(isParkedAction(id))return continueCharging(data.soc);
+    return isChargeRetry(id) && retryDeparture ? retryDeparture() : false;
+  }
+  function endParkedFromCar(id){
+    return isParkedAction(id) || isChargeRetry(id) ? finish() : false;
+  }
+  function toggleParkedFromCar(data){
+    if(!isParkedAction(data?.id) || typeof data.charging!=='boolean')return false;
+    if(isCharging()!==data.charging)toggleCharging(data.timestamp);
+    return isCharging()===data.charging;
   }
   function invalidSetting(){
     return ['capacity','use','soc','departureSoc','arrivalSoc','chargePower'].map(el).find(input=>!input.validity.valid);
@@ -517,6 +609,7 @@ const Journey = (() => {
       if(!state.useEnvironment)summary.consumptionBasis+=' · uten vær og terreng';
     }
     const timeline=legs.map(l=>({station:l.station,target:l.visit,kind:l.station?'charge':l.boundary?.kind,arrivalSoc:l.arrivalSoc,chargeMinutes:l.chargeMinutes}));
+    delete state.departureAction;
     state.leg={station:first.station,metres:first.metres,arrival:first.arrivalSoc,boundary:first.boundary};
     state.itinerary=stops.map(s=>stationKey(s.station));
     if(state.started && !state.parked && !externalNavigator)TripTiming.drive(state.timing,Date.now());
@@ -774,5 +867,8 @@ const Journey = (() => {
     if(document.hidden)checkpointBeforeLeaving();
     if(!document.hidden && snapshot?.station && !LegStatus.fresh(live))refresh();
   });
-  return {hasTrip:()=>Boolean(state),insertVisit,directToStation,batteryAt,settings,begin,reconfigure,reconfigureStored,reset,finish,detach,resume,observeDrive,isCharging,toggleCharging,progress,arrived,reachedCharger,arrivalStatus,startDriving,pauseDriving,rerouteLeg,rerouteFrom,continueCharging,obdSample,current:()=>snapshot,reference:()=>state?.reference || null,clearReference};
+  function distance(id,lat,lon,time,accuracy){
+    if(state && snapshot?.id===id) TripTiming.distance(state.timing,lat,lon,time,accuracy);
+  }
+  return {distance,hasTrip:()=>Boolean(state),failedDraft:()=>draft && !preparing ? planningFailure : '',insertVisit,directToStation,batteryAt,settings,begin,reconfigure,reconfigureStored,reset,finish,detach,resume,observeDrive,isCharging,toggleCharging,progress,arrived,reachedCharger,arrivalStatus,startDriving,pauseDriving,suspendCarPlayDriving,resumeCarPlayDriving,rerouteLeg,rerouteFrom,continueCharging,continueVisitFromCar,endVisitFromCar,endInterruptedFromCar,continueParkedFromCar,endParkedFromCar,toggleParkedFromCar,obdSample,current:()=>snapshot,reference:()=>state?.reference || null,clearReference};
 })();

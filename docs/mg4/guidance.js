@@ -41,6 +41,21 @@ const Guidance = (() => {
     return result;
   }
 
+  function isArrival(instruction){
+    const turn=(instruction.maneuver||'').toUpperCase(), type=(instruction.instructionType||'').toUpperCase();
+    const message=(instruction.message||'').trim().toLowerCase();
+    return turn.startsWith('ARRIVE') || type==='LOCATION_ARRIVAL' ||
+      /^(du har ankommet|du er fremme|you have arrived|fremme ved)/.test(message) || message==='fremme';
+  }
+  function arrivalHint(remaining, maneuver){
+    if(remaining>1000)return 'Følg ruten mot reisemålet';
+    if(remaining<=100){
+      if(maneuver==='ARRIVE_LEFT')return 'Reisemålet ligger til venstre';
+      if(maneuver==='ARRIVE_RIGHT')return 'Reisemålet ligger til høyre';
+    }
+    return 'Reisemålet nærmer seg';
+  }
+
   function create(route) {
     const points = (route?.legs || []).flatMap(leg => leg.points || [])
       .map(p => ({lat:p.latitude, lon:p.longitude}));
@@ -72,10 +87,38 @@ const Guidance = (() => {
     const speedSections = (route?.sections || []).filter(s => s.sectionType === 'SPEED_LIMIT'
       && s.startPointIndex >= 0 && s.endPointIndex < points.length && s.endPointIndex > s.startPointIndex
       && within(s.maxSpeedLimitInKmh,1,200));
+    // Both screens use metres along the current leg. Only a matched leg
+    // may supply a foreign limit or a look-ahead corridor.
+    const spans = (sections) => sections.map(s => ({
+      start:interpolate(distances,chain[s.startPointIndex]),
+      end:interpolate(distances,chain[s.endPointIndex]),section:s
+    }));
+    const countries = spans((route?.sections || []).filter(s => s.sectionType === 'COUNTRY'
+      && /^[A-Z]{2,3}$/.test(s.countryCode) && Number.isInteger(s.startPointIndex)
+      && Number.isInteger(s.endPointIndex) && s.startPointIndex >= 0 && s.endPointIndex < points.length
+      && s.startPointIndex < s.endPointIndex));
+    const speeds = spans(speedSections);
+    const latitudes = points.map((p,i)=>[chain[i],p.lat]);
+    const longitudes = points.map((p,i)=>[chain[i],p.lon]);
+    const reverseDistances = distances.map(([x,y])=>[y,x]);
+    function speedContext(offset) {
+      if (!within(offset,0,lengthM) || !distances.length) return {};
+      const at = s => s.start <= offset && offset < s.end;
+      const country = countries.find(at)?.section.countryCode;
+      const limit = speeds.find(at)?.section.maxSpeedLimitInKmh;
+      const ahead = [];
+      const start = interpolate(reverseDistances,offset);
+      for (let m=start+600; m<=Math.min(geometricM,start+5400); m+=600) {
+        const next = interpolate(distances,m);
+        if (countries.some(s=>s.start<=next && next<s.end && !['NO','NOR'].includes(s.section.countryCode))) break;
+        ahead.push({lat:interpolate(latitudes,m),lon:interpolate(longitudes,m)});
+      }
+      return {country,limit,ahead};
+    }
     let previous = null;
 
     function match(fix) {
-      const c = fix.coords, threshold = Math.max(22,Math.min(65,c.accuracy*1.5));
+      const c = fix.coords, threshold = Math.max(18,Math.min(65,c.accuracy*1.5));
       const dt = previous ? (fix.timestamp-previous.timestamp)/1000 : Infinity;
       if (dt < 0) return null;
       const withHistory = dt <= 60;
@@ -144,24 +187,34 @@ const Guidance = (() => {
           result.shortfallKWh = Math.max(0,-arrival/100*capacityKWh);
         }
       }
-      if (remainingM<=15 && hit.lateral<=20) { result.status='arrived'; return result; }
+      if (remainingM<=15 && hit.lateral<=20 && fix.coords.accuracy<=25 &&
+          core.distance({lat:fix.coords.latitude,lon:fix.coords.longitude},points.at(-1))<=30) {
+        result.status='arrived'; return result;
+      }
       if (fix.coords.accuracy <= 25 && hit.lateral <= 25) {
         const limit = speedSections.find(s => s.startPointIndex<=hit.index && hit.index<s.endPointIndex);
         result.speedLimitKmh = limit?.maxSpeedLimitInKmh ?? null;
       }
-      const next = turns.find(i => i.routeOffsetInMeters >= offsetM);
-      if (next) result.turn = {
-        message:next.message || '',street:next.street || next.roadNumbers?.join(' / ') || '',
-        maneuver:next.maneuver || '',offsetM:next.routeOffsetInMeters,
-        distanceM:Math.max(0,next.routeOffsetInMeters-offsetM),exitNumber:next.roundaboutExitNumber ?? next.exitNumber ?? null
-      };
+      const next = turns.find(i => !isArrival(i) && i.routeOffsetInMeters >= offsetM)
+        || turns.slice().reverse().find(i=>isArrival(i) && Math.abs(i.routeOffsetInMeters-lengthM)<=100);
+      if (next) {
+        const arrival=isArrival(next);
+        result.turn = {
+          message:arrival?arrivalHint(remainingM,next.maneuver):next.message || '',
+          street:arrival?'':next.street || next.roadNumbers?.join(' / ') || '',
+          maneuver:arrival?'ARRIVE':next.maneuver || '',offsetM:arrival?lengthM:next.routeOffsetInMeters,
+          distanceM:arrival?remainingM:Math.max(0,next.routeOffsetInMeters-offsetM),
+          exitNumber:arrival?null:next.roundaboutExitNumber ?? next.exitNumber ?? null
+        };
+      }
       return result;
     }
     return {
-      update,
+      update,speedContext,
       instructions:turns.map(i => ({
         routeOffsetInMeters:i.routeOffsetInMeters, message:i.message || '',
-        street:i.street || i.roadNumbers?.join(' / ') || '', maneuver:i.maneuver || ''
+        street:i.street || i.roadNumbers?.join(' / ') || '', maneuver:i.maneuver || '', instructionType:i.instructionType || '',
+        roundaboutExitNumber:i.roundaboutExitNumber ?? i.exitNumber ?? null
       })),
       speedSections:speedSections.map(s => ({
         startMetres:interpolate(distances,chain[s.startPointIndex]),

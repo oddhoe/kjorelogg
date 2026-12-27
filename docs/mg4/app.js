@@ -20,6 +20,65 @@ el('gps').onclick=async()=>{
 };
 const chosen = new Map();
 const pendingSuggestions = new WeakMap();
+const contactBridge=window.webkit?.messageHandlers?.destinationContacts;
+const contactButton=el('contactSearch');
+let contactsOnly=false;
+function setContactMode(active) {
+  contactsOnly=active;
+  contactButton.setAttribute('aria-pressed',String(active));
+  el('to').placeholder=active?'Navn eller telefonnummer i Kontakter':'Adresse, sted eller firmanavn';
+}
+if(contactBridge){
+  contactButton.hidden=false;
+  contactButton.onclick=async()=>{
+    const active=!contactsOnly;
+    setContactMode(active);
+    const field=el('to');
+    field.value='';chosen.delete('to');cancelSuggestions(field);addressChanged();showOptions('to',[]);
+    field.focus();
+    if(active){
+      try { await contactBridge.postMessage({action:'access'}); }
+      catch(error){ if(contactsOnly)el('toList').textContent=error.message || String(error); }
+    }
+  };
+}
+function isContactQuery(id,value){
+  const numeric=/^[+()\p{N}.\s-]+$/u.test(value) && /\p{N}/u.test(value);
+  return (id==='to' && contactsOnly) || (numeric && !/^\d{4}$/.test(value));
+}
+async function mapOptions(value,local){
+  let maps;
+  try {
+    maps=await suggestions(value);
+  } catch(error) {
+    if(!local.length)throw error;
+    maps=[{notice:true,label:'Kartsøket er utilgjengelig. Prøv igjen.'}];
+  }
+  if(!maps.length && local.length)maps=[{notice:true,label:'Ingen karttreff.'}];
+  return [...maps,...local];
+}
+async function destinationOptions(id,value,waiting=()=>true){
+  const required=isContactQuery(id,value);
+  if(id!=='to' || !contactBridge){
+    if(required)throw Error('Telefonsøk krever Kontakter i iPhone-appen.');
+    return suggestions(value);
+  }
+  let matches;
+  try {
+    matches=await contactBridge.postMessage({action:required?'search':'suggest',query:value});
+  } catch(error) {
+    if(required)throw error;
+    matches=[];
+  }
+  if(!waiting())return [];
+  const local=matches.map(contact=>({contact,type:'Kontakt',label:[contact.name,contact.detail].filter(Boolean).join(' · ')}));
+  if(required)return local;
+  // Never turn a person match into a network query without a separate user action.
+  if(matches.some(row=>row.allowMap!==true)){
+    return [{confirm:value,label:'Søk også etter firma eller adresse · send søketeksten til karttjenesten'},...local];
+  }
+  return mapOptions(value,local);
+}
 let searchRevision=0;
 function addressChanged(){
   searchRevision++;RouteOptions.reset();
@@ -36,6 +95,7 @@ function selectPlace(id,place,changed=addressChanged){
   const field=el(id);
   if(field.value!==place.label || chosen.get(id)!==place) changed();
   cancelSuggestions(field);
+  if(id==='to' && contactsOnly)setContactMode(false);
   field.value=place.label;
   chosen.set(id,place);
   showOptions(id,[]);
@@ -47,10 +107,10 @@ function coordinates(value) {
 }
 async function tomtomSuggestions(value) {
   const data=await api('search/2/search/'+encodeURIComponent(value)+'.json',{
-    countrySet:'NO,SE,DK',typeahead:true,idxSet:'Geo,PAD,Addr,Str',limit:6
+    countrySet:'NO,SE,DK',typeahead:true,idxSet:'Geo,PAD,Addr,Str,POI',limit:6
   });
   return data.results.filter(r=>r.position && r.address).map(r=>({
-    ...r.position,label:[r.address.freeformAddress || r.address.municipality,r.address.country].filter(Boolean).join(', ')
+    ...r.position,type:r.poi?'Firma/sted':r.type==='Geography'?'Sted':'Adresse',label:[r.poi?.name,r.address.freeformAddress || r.address.municipality,r.address.country].filter(Boolean).join(', ')
   })).filter(r=>r.label);
 }
 const addressCache=new Map();
@@ -63,11 +123,19 @@ async function suggestions(value) {
   try {
     const response=await fetch(url,{signal:AbortSignal.timeout(6500),referrerPolicy:'no-referrer'});
     if(!response.ok) throw Error('Adresseoppslaget svarte '+response.status);
-    options=Lade.photonPlaces(await response.json(),value);
+    options=Lade.photonPlaces(await response.json(),value,true);
   } catch(error) {
     if(!el('key').value.trim()) throw error;
   }
-  if(!options.length && el('key').value.trim()) options=await tomtomSuggestions(value);
+  const normalized=value.trim().toLowerCase();
+  if(el('key').value.trim() && !options.some(o=>o.label.toLowerCase().startsWith(normalized))){
+    try {
+      const tomtom=await tomtomSuggestions(value);
+      const matches=tomtom.filter(o=>o.label.toLowerCase().startsWith(normalized));
+      const merged=[...matches,...options,...tomtom];
+      options=merged.filter((o,i)=>merged.findIndex(other=>other.label===o.label)===i).slice(0,6);
+    } catch(error){if(!options.length)throw error;}
+  }
   if(options.length) {
     if(addressCache.size>=50) addressCache.delete(addressCache.keys().next().value);
     addressCache.set(cacheKey,options);
@@ -78,9 +146,29 @@ function showOptions(id,options,changed=addressChanged) {
   const list=el(id+'List');
   list.replaceChildren();
   for(const option of options) {
-    const button=node('button',option.label);
+    const button=node('button',option.type?option.type+' · '+option.label:option.label);
     button.type='button';
-    button.onclick=()=>{selectPlace(id,option,changed);el(id).blur();};
+    button.disabled=!!option.notice || (!!option.contact && !option.contact.address);
+    button.onclick=async()=>{
+      if(button.disabled)return;
+      if(!option.contact && !option.confirm){selectPlace(id,option,changed);el(id).blur();return;}
+      const field=el(id), query=field.value;
+      if(option.confirm && (option.confirm!==query.trim() || isContactQuery(id,option.confirm)))return;
+      cancelSuggestions(field);
+      const request={};
+      pendingSuggestions.set(field,request);
+      const waiting=()=>pendingSuggestions.get(field)===request && field.value===query && field.isConnected;
+      if(option.confirm){
+        button.disabled=true;
+        const rows=await mapOptions(option.confirm,options.filter(row=>row.contact));
+        if(waiting())showOptions(id,rows,changed);
+        return;
+      }
+      try {
+        const place=await contactBridge.postMessage({action:'resolve',address:option.contact.address});
+        if(waiting()){selectPlace(id,place,changed);field.blur();}
+      } catch(error){if(waiting())list.textContent=error.message || String(error);}
+    };
     list.append(button);
   }
 }
@@ -102,12 +190,12 @@ function bindAddress(id,changed=addressChanged,field=el(id)) {
     request.timer=setTimeout(async()=>{
       if(!waiting())return;
       try {
-        const options=await suggestions(query);
+        const options=await destinationOptions(id,query,waiting);
         if(waiting()){
           showOptions(id,options,changed);
-          if(!options.length) el(id+'List').textContent='Ingen treff. Prøv sted, adresse eller postnummer.';
+          if(!options.length) el(id+'List').textContent=isContactQuery(id,query)?'Ingen treff i delte kontakter.':'Ingen treff. Prøv firmanavn, sted, adresse eller postnummer.';
         }
-      } catch { if(waiting()) el(id+'List').textContent='Adresseforslag utilgjengelige.'; }
+      } catch(error) { if(waiting()) el(id+'List').textContent=isContactQuery(id,query)?(error.message || String(error)):'Adresseforslag utilgjengelige.'; }
     },450);
   });
 }
@@ -118,9 +206,9 @@ async function locate(id,changed=addressChanged){
   const value=field.value.trim(), coords=coordinates(value), selection=chosen.get(id);
   if(coords) return coords;
   if(selection?.label===value) return selection;
-  const options=await suggestions(value);
+  const options=await destinationOptions(id,value,()=>revision===searchRevision && el(id)===field && field.value.trim()===value);
   if(revision!==searchRevision || el(id)!==field || field.value.trim()!==value) throw Error('Adressen ble endret. Beregn ruten på nytt.');
-  if(!options.length) throw Error('Fant ingen adresse for '+value);
+  if(!options.length) throw Error(isContactQuery(id,value)?'Ingen treff i delte kontakter.':'Fant ingen adresse for '+value);
   showOptions(id,options,changed);Cockpit.reveal(field);field.focus();
   throw Error('Velg adressen i trefflisten.');
 }
@@ -257,6 +345,8 @@ function showTripReport(report,sendToCar=true){
   const charging=recordedDuration(report.chargingSeconds,report.partialCharging,'Ikke registrert');
   const stops=recordedDuration(report.stopSeconds,report.partialStops);
   el('reportDestination').textContent=destination;
+  const distance=Number.isFinite(report.metres)?(report.metres/1000).toLocaleString('nb-NO',{maximumFractionDigits:1})+' km'+(report.partialDistance?' (delvis)':''):'Ikke registrert';
+  el('reportDistance').textContent=distance;
   el('reportDriving').textContent=driving;
   el('reportCharging').textContent=charging;
   el('reportStops').textContent=stops;
@@ -270,7 +360,7 @@ function showTripReport(report,sendToCar=true){
   Cockpit.expand();
   el('plannerSheet').scrollTop=0;
   el('reportTitle').focus({preventScroll:true});
-  if(sendToCar)Driving.showTripReport?.({title:destination,driving:'Kjøretid '+driving,
+  if(sendToCar)Driving.showTripReport?.({title:destination,distance:'Kjørt (GPS) '+distance,driving:'Kjøretid '+driving,
     charging:'Ladetid '+charging,stops:'Tid ved ladestopp '+stops});
 }
 function dismissTripReport(){
@@ -316,10 +406,11 @@ el('keyRemove').onclick=()=>{
 };
 let routeReference=null;
 function setRouteReference(reference){routeReference=reference;}
-async function routeChoices(a,b,details,alternatives=0,reference=routeReference,anchors=[]){
+async function routeChoices(a,b,details,alternatives=0,reference=routeReference,anchors=[],heading){
   const avoidOptions={avoidTolls:'tollRoads',avoidMotorways:'motorways',avoidFerries:'ferries',avoidBorders:'borderCrossings'};
   const avoid=Object.keys(avoidOptions).filter(id=>el(id).checked).map(id=>avoidOptions[id]);
   const base={traffic:true,travelMode:'car',routeRepresentation:details?'polyline':'summaryOnly',avoid};
+  if(Number.isInteger(heading) && heading>=0 && heading<360)base.vehicleHeading=heading;
   if(alternatives)base.maxAlternatives=alternatives;
   if(details)Object.assign(base,{instructionsType:'text',language:'nb-NO'});
   const via=anchors.length?anchors:details && !alternatives && reference?RouteOptions.via(reference,a,b):[];
@@ -327,7 +418,7 @@ async function routeChoices(a,b,details,alternatives=0,reference=routeReference,
   let data;
   if(details){
     try{
-      data=await api(path,{...base,sectionType:['speedLimit','ferry','tollRoad','tunnel'],extendedRouteRepresentation:['distance','travelTime']});
+      data=await api(path,{...base,sectionType:['speedLimit','country','ferry','tollRoad','tunnel'],extendedRouteRepresentation:['distance','travelTime']});
     }catch(error){
       // Some subscriptions have routing but do not grant every enrichment.
       if(!/ (400|403)\b/.test(error.message))throw error;
@@ -337,7 +428,7 @@ async function routeChoices(a,b,details,alternatives=0,reference=routeReference,
   if(!data.routes?.length)throw Error('Fant ingen kjørbar rute.');
   return data.routes;
 }
-async function route(a,b,details=true,reference=routeReference){return (await routeChoices(a,b,details,0,reference))[0];}
+async function route(a,b,details=true,reference=routeReference,heading){return (await routeChoices(a,b,details,0,reference,[],heading))[0];}
 function stopWatch(){selected=null; generation++; clearInterval(timer); el('follow').hidden=true;}
 el('end').onclick=stopWatch;
 function watch(p,scroll=true){
@@ -371,22 +462,36 @@ function watch(p,scroll=true){
 function navigation(position){
   return TomTomNav.controls(position);
 }
-let speedWatch=null,expireSpeed;
+let speedWatch=null, speedTimer, speedGeneration=0;
 function stopSpeed(){
+  speedGeneration++;
   if(speedWatch!==null) navigator.geolocation.clearWatch(speedWatch);
-  clearTimeout(expireSpeed);speedWatch=null;el('speed').textContent='';
-  el('speedToggle').textContent='Vis GPS-fart på telefonen';
+  clearInterval(speedTimer);speedWatch=null;el('speed').textContent='';
+  el('speed').style.color='';
+  el('speedToggle').textContent='Vis fart og fartsgrense';
 }
 el('speedToggle').onclick=()=>{
   if(speedWatch!==null){stopSpeed();return;}
   if(!navigator.geolocation){el('speed').textContent='GPS utilgjengelig';return;}
   el('speedToggle').textContent='Stopp fartsmåling';el('speed').textContent='Venter på GPS …';
+  const generation=++speedGeneration;
+  let last;
+  function displaySpeed(){
+    if(!last || generation!==speedGeneration)return;
+    const {kmh,limit,source,speeding}=RoadSpeed.read(last);
+    el('speed').textContent=(kmh==null?'Fart ukjent':kmh+' km/t')+' · Grense '+(limit==null?'–':limit+' km/t · '+source);
+    el('speed').style.color=speeding?'#ff655e':'';
+  }
+  speedTimer=setInterval(displaySpeed,1000);
   speedWatch=navigator.geolocation.watchPosition(p=>{
+    if(generation!==speedGeneration || (last && last.timestamp>=p.timestamp))return;
+    last=p;
     if(Date.now()-p.timestamp<=10000) Cockpit.setPosition({lat:p.coords.latitude,lon:p.coords.longitude});
-    const kmh=Lade.speed(p.coords.speed);
-    el('speed').textContent=kmh===null || Date.now()-p.timestamp>10000?'Fart ukjent':kmh+' km/t';
-    clearTimeout(expireSpeed);expireSpeed=setTimeout(()=>{el('speed').textContent='Fart ukjent';},10000);
-  },()=>{stopSpeed();el('speed').textContent='GPS utilgjengelig';},{enableHighAccuracy:true,maximumAge:0,timeout:10000});
+    displaySpeed();
+  },()=>{
+    if(generation!==speedGeneration)return;
+    stopSpeed();el('speed').textContent='GPS utilgjengelig';
+  },{enableHighAccuracy:true,maximumAge:0,timeout:10000});
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeed();});
 function article(name,info,position){
@@ -558,6 +663,7 @@ function loadVehicle(profile){
   image.src=id==='idbuzz'?'idbuzz-gtx.webp?v=665431b138e9':'mg4-silver.webp?v=05dfeb89f1bb';
   el('autoUseHelp').textContent=profile.automaticHint;
   el('obd').hidden=!profile.obdSupported;
+  el('chooseObd').hidden=!profile.obdSupported || !window.webkit?.messageHandlers?.obd;
   el('battery').textContent=batteryPrompt();
   el('automaticConsumption').checked=typeof prefs.automatic==='boolean'?prefs.automatic:true;
   el('environment').checked=typeof prefs.environment==='boolean'?prefs.environment:true;
@@ -626,7 +732,7 @@ for(const id of ['avoidTolls','avoidMotorways','avoidFerries','avoidBorders']){
     Cockpit.reveal(el('submit'));
   });
 }
-async function planRoute(selection=null){
+async function planRoute(selection=null,onCarPlanReady=null){
   if(busy)return;
   if(!selection)RouteOptions.reset();
   const revision=++searchRevision, isCurrent=()=>revision===searchRevision;
@@ -661,8 +767,17 @@ async function planRoute(selection=null){
     render();el('result').hidden=false;
     const journey=Journey.begin(r,a,b,stations,outward[0].reference,errors.join(' '),waypoints,segments);
     Cockpit.showTrip();el('message').textContent='Beregner ladeetappene …';
-    await journey;
+    const ready=await journey;
     if(!isCurrent() || current?.r!==r)return;
+    if(onCarPlanReady){
+      if(!ready){
+        const reason=Journey.failedDraft() || 'Ingen kjørbar etappe. Prøv å planlegge ruten på nytt.';
+        current.loading=false;current.hotelErrors=[reason];render();
+        el('message').textContent=reason;
+        return reason;
+      }
+      onCarPlanReady();
+    }
     el('message').textContent='Søker etter hoteller med lading …';
     const step=Math.max(1,Math.ceil(pts.length/999)), points=pts.filter((_,i)=>i%step===0 || i===pts.length-1).map(p=>({lat:p.latitude,lon:p.longitude}));
     const along=params=>Corridor.search(api,{maxDetourTime:600,limit:20,spreadingMode:'plan',...params},{route:{points}}).then(d=>d.results);
@@ -683,7 +798,14 @@ async function planRoute(selection=null){
     }else hotelErrors.push('Hoteller ved reisemålet: '+area.reason.message);
     current.hotelErrors=hotelErrors;errors.push(...hotelErrors);render();
     el('message').textContent=errors.length?'Ufullstendig søk. '+errors.join(' '):'Viser treff langs ruten og ved reisemålet. Kartdata © TomTom';
-  }catch(e){if(isCurrent()){el('message').textContent=e.message;Cockpit.notice(e.message);}}
+  }catch(e){
+    if(isCurrent()){
+      el('message').textContent=e.message;Cockpit.notice(e.message);
+      if(e.name==='TimeoutError' || e.name==='AbortError')return 'Rutetjenesten svarte ikke i tide. Prøv igjen.';
+      if(e.name==='TypeError' && /fetch|network|load failed/i.test(e.message))return 'Fikk ikke kontakt med rutetjenesten. Kontroller nettforbindelsen.';
+      return e.message;
+    }
+  }
   finally{
     if(busy===revision){
       busy=false;el('submit').disabled=false;
@@ -692,8 +814,33 @@ async function planRoute(selection=null){
     }
   }
 }
+window.mg4CarPlayPlan = async destination => {
+  if(busy)return 'En ruteberegning pågår. Vent litt og prøv igjen.';
+  if(Journey.hasTrip() && !Journey.failedDraft())return 'En annen tur er aktiv eller under klargjøring.';
+  const validPoint=p=>Number.isFinite(p?.lat) && Math.abs(p.lat)<=90 && Number.isFinite(p.lon) && Math.abs(p.lon)<=180;
+  if(!validPoint(destination))return 'Reisemålet mangler en gyldig posisjon. Velg et nytt treff.';
+  if(!validPoint(destination.origin))return 'Mangler en gyldig startposisjon. Prøv igjen når GPS er tilgjengelig.';
+  if(!keyInput.value.trim())return 'TomTom-nøkkelen mangler i Ladeplans innstillinger.';
+  if(!el('soc').validity.valid && freshObdSoc()===null)return 'Batteriprosenten mangler eller er ugyldig. Vent på OBD eller oppgi batterinivå ved parkering.';
+  if(['capacity','use','departureSoc','arrivalSoc','chargePower'].some(id=>!el(id).validity.valid))
+    return 'Kontroller batterikapasitet, forbruk og lademål i bilinnstillingene ved parkering.';
+
+  Waypoints.restore([]);
+  el('roundTrip').checked=false;
+  selectPlace('from',{lat:destination.origin.lat,lon:destination.origin.lon,label:'Min posisjon'});
+  selectPlace('to',{lat:destination.lat,lon:destination.lon,label:destination.label?.trim() || 'Reisemål'});
+  // The trip preview can open as soon as a drivable leg exists. The phone may
+  // continue loading hotel information independently of this acknowledgement.
+  return new Promise(resolve=>{
+    const interrupted='Ruteberegningen ble avbrutt. Prøv igjen.';
+    planRoute(null,()=>resolve('')).then(reason=>resolve(reason || interrupted),()=>resolve(interrupted));
+  });
+};
 el('roundTrip').addEventListener('change',addressChanged);
 el('plan').onsubmit=e=>{e.preventDefault();planRoute();};
+el('chooseObd').onclick=()=>{
+  if(vehicleProfile.obdSupported)window.webkit?.messageHandlers?.obd?.postMessage('chooseAdapter');
+};
 el('obd').onclick=()=>{
   if(!vehicleProfile.obdSupported)return;
   if(window.webkit?.messageHandlers?.obd) window.webkit.messageHandlers.obd.postMessage('connect');
@@ -701,18 +848,18 @@ el('obd').onclick=()=>{
 };
 let obdAvailable=false;
 function freshObdSoc(){return vehicleProfile.obdSupported?Driving.freshSoc():null;}
-window.obdFrame=frame=>{
+window.obdFrame=(frame,sampledAt=Date.now())=>{
   if(!vehicleProfile.obdSupported)return;
   const soc=Lade.parseSoc(frame);
-  if(soc===null){el('battery').textContent='Ingen gyldig SOC i siste OBD-svar.';return;}
+  if(soc===null || !Driving.setSoc(soc,'obd',sampledAt))return;
   el('soc').value=soc;Cockpit.updateSoc();obdAvailable=true;
-  el('battery').textContent='OBD-II · '+soc.toLocaleString('nb-NO')+' % · '+new Date().toLocaleTimeString('nb-NO');
-  Driving.setSoc(soc);Journey.obdSample();updateEnergy();
+  el('battery').textContent='OBD-II · '+soc.toLocaleString('nb-NO')+' % · '+new Date(sampledAt).toLocaleTimeString('nb-NO');
+  Journey.obdSample();updateEnergy();
 };
-window.obdStatus=message=>{
-  if(!vehicleProfile.obdSupported)return;
+window.obdStatus=(message,observedAt=Date.now())=>{
+  if(!vehicleProfile.obdSupported || !Driving.staleSoc(observedAt))return;
   el('battery').textContent=message;
-  if(obdAvailable){Driving.staleSoc();obdAvailable=false;Journey.obdSample();}
+  if(obdAvailable){obdAvailable=false;Journey.obdSample();}
 };
 setInterval(()=>{
   if(obdAvailable && freshObdSoc()===null){

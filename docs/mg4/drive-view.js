@@ -133,7 +133,9 @@ const DriveView = (() => {
     get('driveSpeedBox').hidden = !hasSpeed && !hasLimit;
     get('driveGpsSpeed').hidden = !hasSpeed;
     if (hasSpeed) write('driveSpeed', String(Math.round(snapshot.speedKmh)));
-    optional('speedLimit', hasLimit ? String(Math.round(snapshot.speedLimitKmh)) : '');
+    optional('speedLimit', hasLimit ? String(Math.round(snapshot.speedLimitKmh)) : '–');
+    get('speedLimit').setAttribute('aria-label',hasLimit ? 'Fartsgrense '+snapshot.speedLimitKmh+' km/t fra '+snapshot.speedSource : 'Ukjent fartsgrense');
+    get('driveSpeed').style.color = snapshot.speeding ? '#ff655e' : '';
     write('targetKind', snapshot.targetKind || 'Etappemål');
     write('nextTarget', snapshot.targetName || 'Etappemål');
     write('timeRemaining', duration(snapshot.remainingSeconds));

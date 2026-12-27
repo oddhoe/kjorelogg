@@ -7,11 +7,11 @@
   <meta name="color-scheme" content="dark">
   <title>MG4 Ladeplan</title>
   <link rel="stylesheet" href="vendor/leaflet.css?v=a78371028241">
-  <link rel="stylesheet" href="style.css?v=c987d19999ec">
+  <link rel="stylesheet" href="style.css?v=628abeb290a0">
   <link rel="stylesheet" href="map.css?v=ecafb3df9ebc">
   <script defer src="vendor/leaflet.js?v=db49d009c841"></script>
   <script defer src="drive-map.js?v=eef32789ed8e"></script>
-  <script defer src="core.js?v=40f7b940d2a7"></script>
+  <script defer src="core.js?v=560da9c7945b"></script>
   <script defer src="corridor.js?v=731d2b957c8b"></script>
   <script defer src="hotels.js?v=f5bc42f8041a"></script>
   <script defer src="vehicle-profiles.js?v=627db4d4b189"></script>
@@ -20,20 +20,21 @@
   <script defer src="nav.js?v=9b0de4294f9e"></script>
   <script defer src="leg-status.js?v=1263ed573a8d"></script>
   <script defer src="trip-memory.js?v=e207a31826e7"></script>
-  <script defer src="trip-timing.js?v=2403f14847dd"></script>
-  <script defer src="journey.js?v=3f5768bfbe95"></script>
+  <script defer src="trip-timing.js?v=0bfda3960e55"></script>
+  <script defer src="journey.js?v=0a4a773bb99b"></script>
   <script defer src="places.js?v=3688e2e6e2ed"></script>
   <script defer src="cockpit.js?v=731563f584ba"></script>
-  <script defer src="guidance.js?v=0bee8756a1fb"></script>
-  <script defer src="drive-view.js?v=81f1232bd5ee"></script>
+  <script defer src="road-speed.js?v=c9f3f0f0f103"></script>
+  <script defer src="guidance.js?v=7edd70ae1d4a"></script>
+  <script defer src="drive-view.js?v=3dcfcb37935e"></script>
   <script defer src="consumption-learning.js?v=bb07c294e68f"></script>
-  <script defer src="driving.js?v=d21888f62183"></script>
+  <script defer src="driving.js?v=cea251c02d0b"></script>
   <script defer src="route-options.js?v=1b85a4ed0ef6"></script>
   <script defer src="itinerary.js?v=702bc8ef8399"></script>
   <script defer src="road-choice.js?v=71d8a5ddc0f3"></script>
   <script defer src="road-plan.js?v=38b1ce27b280"></script>
   <script defer src="tomtom-api.js?v=dac55928863a"></script>
-  <script defer src="app.js?v=f1b8eab4620d"></script>
+  <script defer src="app.js?v=75224feeecdd"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -132,6 +133,7 @@
         <div class="overview-heading"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><h2 id="reportTitle" tabindex="-1">Turrapport</h2></div>
         <p id="reportDestination"></p>
         <dl class="report-metrics">
+          <div><dt>Kjørt distanse (GPS)</dt><dd id="reportDistance"></dd></div>
           <div><dt>Kjøretid</dt><dd id="reportDriving"></dd></div>
           <div><dt>Ladetid</dt><dd id="reportCharging"></dd></div>
           <div><dt>Tid ved ladestopp</dt><dd id="reportStops"></dd></div>
@@ -144,7 +146,7 @@
           <div class="destination">
             <label for="to" class="visually-hidden">Reisemål</label>
             <span class="search-mark" aria-hidden="true"><svg class="icon"><use href="#i-pin"/></svg></span>
-            <input id="to" autocomplete="off" enterkeyhint="search" required placeholder="Hvor vil du reise?" aria-controls="toList">
+            <input id="to" autocomplete="off" enterkeyhint="search" required placeholder="Adresse, sted eller firmanavn" aria-controls="toList">
           </div>
           <button class="search-settings" type="button" id="panelSettings" aria-controls="settings" aria-label="Ruteinnstillinger" title="Ruteinnstillinger"><svg class="icon"><use href="#i-sliders"/></svg></button>
         </div>
@@ -152,6 +154,7 @@
         <div class="quick-actions" aria-label="Snarveier">
           <button type="button" id="activeLeg" hidden>Aktiv etappe</button>
           <button type="button" id="savedPlans" aria-controls="placesPanel"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>Lagrede planer</button>
+          <button type="button" id="contactSearch" aria-pressed="false" hidden>Kontakter</button>
           <button type="button" id="homePlace" aria-controls="placesPanel"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Hjem</button>
           <button type="button" id="addVia" aria-controls="viaPlaces">+ Mellomstopp</button>
           <a class="to-overview" href="#tripOverview">Ruteoversikt</a>
@@ -201,6 +204,7 @@
         <details class="disclosure" id="settings">
           <summary><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Bil og ladeavtaler<svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="details-inner">
+            <button type="button" class="light" id="chooseObd" hidden>Velg ny OBD-adapter</button>
             <fieldset class="config-group" id="keyGroup">
               <legend>TomTom</legend>
               <div id="keyBox">
@@ -255,6 +259,11 @@
         <button id="submit" type="submit">Beregn rute<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
       </form>
       <p role="status" id="message"></p>
+      <section class="result-block" aria-label="Fart uten aktiv rute">
+        <button type="button" class="light" id="speedToggle">Vis fart og fartsgrense</button>
+        <output id="speed" style="display:block;font-size:1.3rem"></output>
+        <small>Ved fartsmåling og veiledning hentes kartutsnitt fra Statens vegvesen (NVDB). Følg skiltingen.</small>
+      </section>
       <section id="trip" class="result-block" hidden aria-label="Aktiv etappe"></section>
       <section id="tripOverview" class="result-block" hidden aria-label="Ruteoversikt">
         <div class="overview-heading"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><h2 id="overviewName">Ruteoversikt</h2></div>
@@ -265,7 +274,7 @@
         <h2 id="routeHeading">Hele ruten</h2><strong id="summary"></strong>
         <div id="routeOptions"></div>
         <div id="map"></div><div id="nav"></div>
-        <button type="button" class="light" id="speedToggle">Vis GPS-fart på telefonen</button> <output id="speed"></output><div id="energy"></div>
+        <div id="energy"></div>
         <h2>Ladestopp</h2><div id="stops"></div>
         <h2>Hoteller med lader i nærheten</h2><div id="hotels"></div>
       </section>
