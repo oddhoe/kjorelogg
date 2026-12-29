@@ -5,7 +5,7 @@ const TripTiming = (() => {
   const maxDriveGap = 60000;
 
   function create() {
-    return {metres:0, lastPoint:null, mode:'idle', lastAt:null, driveSpans:[], stopSince:null, drivingMs:0, stopMs:0, chargingMs:0, stopCount:0,
+    return {metres:0, partialDistance:false, lastPoint:null, mode:'idle', lastAt:null, driveSpans:[], stopSince:null, drivingMs:0, stopMs:0, chargingMs:0, stopCount:0,
       charging:false, marked:false, partialDriving:false, partialCharging:false, partialStops:false};
   }
 
@@ -87,7 +87,8 @@ const TripTiming = (() => {
   function restore(state, now) {
     const t = state.timing;
     if (t) {
-      if(t.metres==null || t.mode==="driving")t.partialDistance=true;
+      // Older snapshots may lack the flag. Never bridge an interrupted drive.
+      t.partialDistance = Boolean(t.partialDistance || t.metres == null || t.mode === 'driving');
       if (t.mode === 'driving') {
         // A restored trip waits for the driver to start guidance again. End at
         // the last saved observation, never at the time the app happened to reopen.
@@ -110,7 +111,8 @@ const TripTiming = (() => {
 
   function report(t, reason, destination, now) {
     idle(t, now);
-    return {reason, destination, metres:t.hasDistanceFix?t.metres:null, partialDistance:t.partialDistance, drivingSeconds:t.drivingMs/1000, chargingSeconds:t.chargingMs/1000,
+    return {reason, destination, metres:t.hasDistanceFix ? t.metres : null, partialDistance:Boolean(t.partialDistance),
+      drivingSeconds:t.drivingMs/1000, chargingSeconds:t.chargingMs/1000,
       stopSeconds:t.stopMs/1000, stopCount:t.stopCount, partialDriving:t.partialDriving,
       partialCharging:t.partialCharging, partialStops:t.partialStops};
   }
